@@ -1,0 +1,297 @@
+"""工具定位与下载：adb/fastboot/scrcpy/ksud。"""
+
+from __future__ import annotations
+
+import json
+import os
+import platform
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from .proc import run
+
+APP_ID = "ans-oplusbox"
+
+
+def data_dir() -> Path:
+    if sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    path = base / APP_ID
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+BIN_DIR = data_dir() / "bin"
+LOG_DIR = data_dir() / "logs"
+KO_DIR = data_dir() / "ko"
+
+for _d in (BIN_DIR, LOG_DIR, KO_DIR):
+    _d.mkdir(parents=True, exist_ok=True)
+
+
+def which(name: str) -> str | None:
+    candidates = [
+        BIN_DIR / name,
+        BIN_DIR / "platform-tools" / name,
+        Path("/opt/android-sdk/platform-tools") / name,
+        Path("/opt/homebrew/bin") / name,
+        Path("/usr/local/bin") / name,
+    ]
+    for c in candidates:
+        if c.is_file() and os.access(c, os.X_OK):
+            return str(c)
+    return shutil.which(name)
+
+
+def adb() -> str:
+    path = which("adb")
+    if not path:
+        raise RuntimeError("找不到 adb，请先在主页点击「安装 platform-tools」")
+    return path
+
+
+def fastboot() -> str:
+    path = which("fastboot")
+    if not path:
+        raise RuntimeError("找不到 fastboot，请先在主页点击「安装 platform-tools」")
+    return path
+
+
+def scrcpy() -> str | None:
+    return which("scrcpy")
+
+
+def platform_tools_url() -> str:
+    if sys.platform == "darwin":
+        return (
+            "https://dl.google.com/android/repository/platform-tools-latest-darwin.zip"
+        )
+    return "https://dl.google.com/android/repository/platform-tools-latest-linux.zip"
+
+
+SCRCPY_REPO = "Genymobile/scrcpy"
+
+
+def _scrcpy_asset() -> str | None:
+    machine = platform.machine().lower()
+    if sys.platform == "darwin":
+        return "macos-aarch64" if machine in ("arm64", "aarch64") else "macos-x86_64"
+    if sys.platform.startswith("linux") and machine in ("x86_64", "amd64"):
+        return "linux-x86_64"
+    return None
+
+
+def _distro_install_command() -> list[str] | None:
+    if which("pacman"):
+        return ["pacman", "-S", "--needed", "--noconfirm", "scrcpy"]
+    if which("apt-get"):
+        return ["apt-get", "install", "-y", "scrcpy"]
+    if which("dnf"):
+        return ["dnf", "install", "-y", "scrcpy"]
+    if which("zypper"):
+        return ["zypper", "--non-interactive", "install", "scrcpy"]
+    return None
+
+
+def _verify(binary: Path) -> None:
+    proc = subprocess.run(
+        [str(binary), "--version"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip().splitlines()
+        raise RuntimeError(detail[-1] if detail else "scrcpy 无法运行")
+
+
+def ensure_scrcpy(log=print) -> str:
+    """找到 scrcpy；没有就下载官方包（Linux x86_64 / macOS 双架构）。"""
+    existing = which("scrcpy")
+    if existing:
+        return existing
+
+    asset_id = _scrcpy_asset()
+    if asset_id:
+        release = github_latest(SCRCPY_REPO)
+        tag = release.get("tag_name", "")
+        asset = next(
+            (
+                a
+                for a in release.get("assets", [])
+                if a["name"].startswith(f"scrcpy-{asset_id}-")
+            ),
+            None,
+        )
+        if asset:
+            log(f"安装 scrcpy {tag}（{asset_id}）…")
+            archive = download(
+                asset["browser_download_url"], BIN_DIR / asset["name"], log
+            )
+            target = BIN_DIR / f"scrcpy-{tag}-{asset_id}"
+            if target.exists():
+                shutil.rmtree(target)
+            target.mkdir(parents=True)
+            staging = target / ".staging"
+            staging.mkdir()
+            with tarfile.open(archive, "r:gz") as tf:
+                if hasattr(tarfile, "data_filter"):
+                    tf.extractall(staging, filter="data")
+                else:
+                    tf.extractall(staging)
+            archive.unlink(missing_ok=True)
+            roots = list(staging.iterdir())
+            source = roots[0] if len(roots) == 1 and roots[0].is_dir() else staging
+            for item in source.iterdir():
+                shutil.move(str(item), target / item.name)
+            shutil.rmtree(staging, ignore_errors=True)
+            binary = target / "scrcpy"
+            if not binary.is_file():
+                raise RuntimeError("scrcpy 压缩包里没有可执行文件")
+            for item in target.iterdir():
+                if item.is_file() and os.access(item, os.X_OK):
+                    item.chmod(item.stat().st_mode | stat.S_IXUSR)
+            _verify(binary)
+            link = BIN_DIR / "scrcpy"
+            link.unlink(missing_ok=True)
+            link.symlink_to(binary)
+            log(f"scrcpy 已安装：{binary}")
+            return str(binary)
+
+    command = _distro_install_command()
+    if command:
+        if os.geteuid() == 0:
+            run(command, log=log)
+        elif which("pkexec"):
+            log("需要系统授权来安装 scrcpy…")
+            run(["pkexec", *command], log=log)
+        else:
+            raise RuntimeError(
+                "没有可用的自动安装方式，请手动执行：sudo " + " ".join(command)
+            )
+        installed = which("scrcpy")
+        if installed:
+            return installed
+        raise RuntimeError("安装完成但找不到 scrcpy，请检查包管理器输出")
+
+    if sys.platform == "darwin":
+        raise RuntimeError(
+            "官方 scrcpy 需要 macOS 11+；旧版 Intel Mac 可以用 MacPorts：sudo port install scrcpy，"
+            "或 brew install scrcpy"
+        )
+    raise RuntimeError("当前架构没有官方包，请用系统包管理器安装 scrcpy")
+
+
+MANAGER_REPOS = {
+    "KernelSU": "tiann/KernelSU",
+    "ReSukiSU": "Baka-SU/BakaSU",
+}
+
+
+def manager_apk(provider: str, log=print) -> Path:
+    """下载对应 Root 方案的管理器 APK（arm64 优先）。"""
+    repo = MANAGER_REPOS.get(provider)
+    if not repo:
+        raise RuntimeError(f"没有 {provider} 的管理器来源")
+    release = github_latest(repo)
+    tag = release.get("tag_name", "latest")
+    apks = [a for a in release.get("assets", []) if a["name"].lower().endswith(".apk")]
+    if not apks:
+        raise RuntimeError(f"{repo} 最新版本没有 APK 资产")
+    asset = next((a for a in apks if "arm64" in a["name"].lower()), apks[0])
+    folder = BIN_DIR / "apk"
+    folder.mkdir(exist_ok=True)
+    dest = folder / f"{provider}-{tag}.apk"
+    if not dest.exists():
+        download(asset["browser_download_url"], dest, log)
+    return dest
+
+
+def download(url: str, dest: Path, log=print) -> Path:
+    log(f"下载 {url}")
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    with urllib.request.urlopen(url, timeout=60) as resp, open(tmp, "wb") as f:
+        total = int(resp.headers.get("Content-Length") or 0)
+        done = 0
+        step = max(total // 10, 1 << 20)
+        next_report = step
+        while chunk := resp.read(1 << 20):
+            f.write(chunk)
+            done += len(chunk)
+            if done >= next_report:
+                log(
+                    f"  {done / 1048576:.1f}"
+                    + (f" / {total / 1048576:.1f}" if total else "")
+                    + " MB"
+                )
+                next_report += step
+    tmp.replace(dest)
+    return dest
+
+
+def install_platform_tools(log=print) -> None:
+    import zipfile
+
+    zip_path = download(platform_tools_url(), BIN_DIR / "platform-tools.zip", log)
+    log("解压 platform-tools")
+    with zipfile.ZipFile(zip_path) as zf:
+        zf.extractall(BIN_DIR)
+    zip_path.unlink(missing_ok=True)
+    for exe in (BIN_DIR / "platform-tools").iterdir():
+        if exe.is_file():
+            exe.chmod(exe.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    log(f"完成：{BIN_DIR / 'platform-tools'}")
+
+
+def github_latest(repo: str) -> dict:
+    headers = {"User-Agent": APP_ID, "Accept": "application/vnd.github+json"}
+
+    def fetch(url: str):
+        with urllib.request.urlopen(
+            urllib.request.Request(url, headers=headers), timeout=30
+        ) as resp:
+            return json.load(resp)
+
+    try:
+        return fetch(f"https://api.github.com/repos/{repo}/releases/latest")
+    except urllib.error.HTTPError as exc:
+        # 只有预发布版本时 /latest 会 404，退回到发布列表
+        if exc.code != 404:
+            raise
+        releases = fetch(f"https://api.github.com/repos/{repo}/releases")
+        if not releases:
+            raise RuntimeError(f"{repo} 没有可用的发布版本") from exc
+        return releases[0]
+
+
+def ksud_host_tag() -> str:
+    machine = platform.machine().lower()
+    arm = machine in ("arm64", "aarch64")
+    if sys.platform == "darwin":
+        return "aarch64-apple-darwin" if arm else "x86_64-apple-darwin"
+    return "aarch64-unknown-linux-musl" if arm else "x86_64-unknown-linux-musl"
+
+
+def ensure_ksud(log=print, repo: str = "tiann/KernelSU") -> str:
+    existing = BIN_DIR / "ksud"
+    if existing.is_file() and os.access(existing, os.X_OK):
+        return str(existing)
+    tag = ksud_host_tag()
+    release = github_latest(repo)
+    asset = next(
+        (a for a in release.get("assets", []) if a["name"] == f"ksud-{tag}"), None
+    )
+    if not asset:
+        raise RuntimeError(f"{repo} 的最新版本没有 ksud-{tag} 资产")
+    download(asset["browser_download_url"], existing, log)
+    existing.chmod(existing.stat().st_mode | stat.S_IXUSR)
+    return str(existing)

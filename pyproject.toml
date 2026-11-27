@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ans-oplusbox"
+version = "0.6.4"
+description = "An's OPlusBox - OPlus 设备刷机与玩机工具箱 (macOS / Linux)"
+requires-python = ">=3.11"
+dependencies = ["PySide6-Essentials>=6.6"]
+license = { text = "GPL-3.0-only" }
+
+[project.gui-scripts]
+ans-oplusbox = "ans_oplusbox.app:main"
+
+[tool.setuptools.packages.find]
+include = ["ans_oplusbox*"]

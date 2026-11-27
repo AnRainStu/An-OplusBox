@@ -1,0 +1,354 @@
+"""OPlus 线刷页。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QVBoxLayout,
+)
+
+from ..core import arb, bootimg, config, flash
+from .base import Page, bus, button, group, muted, run_bg, state
+from .theme import current
+
+
+class FlashPage(Page):
+    title = "OPlus 刷机"
+    subtitle = (
+        "把固件包解成镜像目录，再交给 fastboot / fastbootd 刷写。刷机包必须与机型匹配。"
+    )
+
+    def __init__(self):
+        super().__init__()
+        self.start = button("开始刷写", self._start, accent=True)
+        self.status = muted("准备就绪。")
+        controls = QHBoxLayout()
+        controls.addWidget(self.start)
+        controls.addWidget(self.status, 1)
+        self.body.addLayout(controls)
+
+        self.folder = QLineEdit(config.get("flash_folder", ""))
+        self.folder.setPlaceholderText("包含 boot.img / system.img / … 的目录")
+        browse = button("选择目录", self._pick_folder)
+        unpack_btn = button("从 OTA / payload 解包…", self._unpack_ota)
+        source = QHBoxLayout()
+        source.addWidget(self.folder)
+        source.addWidget(browse)
+        source.addWidget(unpack_btn)
+        self.body.addWidget(group("固件", source))
+
+        self.images = QListWidget()
+        self.images.setFixedHeight(220)
+        self.body.addWidget(group("镜像", self._images_box()))
+
+        self.slot = QComboBox()
+        self.slot.addItems(["自动（当前槽位）", "a", "b"])
+        self.rebuild = QCheckBox("重建逻辑分区（强力线刷，会先删除再创建）")
+        self.wipe = QCheckBox("清除数据（userdata / metadata）")
+        self.ab_flash = QCheckBox("AB 通刷（刷到另一槽位并切到该槽位）")
+        self.reboot = QCheckBox("刷完自动重启")
+        self.reboot.setChecked(True)
+        slot_row = QHBoxLayout()
+        slot_row.addWidget(QLabel("槽位"))
+        slot_row.addWidget(self.slot)
+        slot_row.addStretch(1)
+        options = QVBoxLayout()
+        options.addLayout(slot_row)
+        options.addWidget(self.rebuild)
+        options.addWidget(self.wipe)
+        options.addWidget(self.ab_flash)
+        options.addWidget(self.reboot)
+        options_card = group("选项", options)
+
+        arb_row = QHBoxLayout()
+        self.arb_mode = QComboBox()
+        self.arb_mode.addItems(
+            ["对比：设备 + 镜像目录", "仅当前设备（需要 ROOT）", "仅固件镜像目录"]
+        )
+        self.arb_button = button("检测 ARB", self._check_arb, accent=True)
+        arb_row.addWidget(self.arb_mode, 1)
+        arb_row.addWidget(self.arb_button)
+        self.arb_result = QLabel(
+            "未检测。ARB 是芯片里的一次性熔断计数，固件低于设备计数就会变砖。"
+        )
+        self.arb_result.setWordWrap(True)
+        self.arb_result.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        arb_box = QVBoxLayout()
+        arb_box.addLayout(arb_row)
+        arb_box.addWidget(self.arb_result)
+        arb_card = group("ARB 熔断检测", arb_box)
+
+        pair = QHBoxLayout()
+        pair.addWidget(options_card, 1)
+        pair.addWidget(arb_card, 1)
+        self.body.addLayout(pair)
+
+        self.body.addWidget(
+            muted(
+                "未包含：EDL 9008 刷写、Super 修复。刷写前请确认机型与固件版本，"
+                "解锁状态与数据备份自行负责。"
+            )
+        )
+        self.body.addStretch(1)
+
+        self.folder.textChanged.connect(self._scan)
+        self.images.itemChanged.connect(lambda _item: self._update_selection_label())
+        self.ab_flash.toggled.connect(lambda checked: self.slot.setEnabled(not checked))
+        self._arb_last = None
+        bus.theme_changed.connect(self._render_arb)
+
+    def _images_box(self):
+        layout = QVBoxLayout()
+        tools_row = QHBoxLayout()
+        self.selected_label = muted("未选择镜像目录。")
+        tools_row.addWidget(self.selected_label, 1)
+        tools_row.addWidget(button("全选", lambda: self._check_all(True), flat=True))
+        tools_row.addWidget(button("全不选", lambda: self._check_all(False), flat=True))
+        tools_row.addWidget(button("反选", self._invert_selection, flat=True))
+        layout.addLayout(tools_row)
+        layout.addWidget(self.images)
+        layout.addWidget(
+            muted("勾选要刷的分区；每行对应同名分区，逻辑分区会自动加槽位后缀。")
+        )
+        return layout
+
+    def _check_all(self, checked: bool):
+        state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
+        for index in range(self.images.count()):
+            self.images.item(index).setCheckState(state)
+
+    def _invert_selection(self):
+        for index in range(self.images.count()):
+            item = self.images.item(index)
+            item.setCheckState(
+                Qt.CheckState.Unchecked
+                if item.checkState() == Qt.CheckState.Checked
+                else Qt.CheckState.Checked
+            )
+
+    def _selected_images(self) -> set[str]:
+        return {
+            self.images.item(index).data(Qt.ItemDataRole.UserRole)
+            for index in range(self.images.count())
+            if self.images.item(index).checkState() == Qt.CheckState.Checked
+        }
+
+    def _update_selection_label(self):
+        selected = len(self._selected_images())
+        self.selected_label.setText(
+            f"已选 {selected} / {self.images.count()} 个镜像。"
+            if self.images.count()
+            else "未选择镜像目录。"
+        )
+
+    def _pick_folder(self):
+        folder = QFileDialog.getExistingDirectory(
+            self, "选择镜像目录", self.folder.text() or str(Path.home())
+        )
+        if folder:
+            self.folder.setText(folder)
+
+    def _scan(self):
+        folder = Path(self.folder.text()).expanduser()
+        self.images.clear()
+        if not folder.is_dir():
+            return
+        images = flash.find_images(folder)
+        for name, path in images.items():
+            kind = "逻辑" if flash.is_logical(name) else "物理"
+            item = QListWidgetItem(
+                f"{name:<20} {path.stat().st_size / 1048576:>8.1f} MB   {kind}"
+            )
+            item.setData(Qt.ItemDataRole.UserRole, name)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked)
+            self.images.addItem(item)
+        self._update_selection_label()
+        self.status.setText(
+            f"发现 {len(images)} 个镜像。" if images else "目录里没有 .img。"
+        )
+
+    def _unpack_ota(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择 OTA zip 或 payload.bin", str(Path.home()), "固件 (*.zip *.bin)"
+        )
+        if not path:
+            return
+        outdir = QFileDialog.getExistingDirectory(
+            self, "解包到（需要几十 GB 空间）", str(Path.home())
+        )
+        if not outdir:
+            return
+        self.status.setText("解包中…")
+
+        def work(log):
+            bootimg.unpack(Path(path), Path(outdir), log)
+            images_dir = Path(outdir) / "images"
+            return images_dir if images_dir.is_dir() else Path(outdir)
+
+        run_bg(work, on_ok=self._unpacked)
+
+    def _unpacked(self, folder: Path):
+        self.folder.setText(str(folder))
+        self._scan()
+        self.status.setText(f"解包完成：{folder}")
+
+    def _check_arb(self):
+        mode = self.arb_mode.currentIndex()
+        folder = Path(self.folder.text()).expanduser()
+        device = state.current_adb()
+        self.arb_button.setEnabled(False)
+        self.arb_result.setText("检测中…")
+
+        def work(log):
+            result = {"firmware": [], "device": None, "errors": []}
+            if mode in (0, 2):
+                try:
+                    result["firmware"] = arb.firmware_images(folder)
+                except Exception as exc:  # noqa: BLE001 - 结果里展示原因
+                    result["errors"].append(f"固件：{exc}")
+            if mode in (0, 1):
+                if device is None:
+                    result["errors"].append(
+                        "设备：没有 ADB 设备（Fastboot 模式读不了 xbl_config）"
+                    )
+                else:
+                    try:
+                        result["device"] = arb.detect_device(device.serial, log)
+                    except Exception as exc:  # noqa: BLE001
+                        result["errors"].append(f"设备：{exc}")
+            return result
+
+        run_bg(work, on_ok=self._arb_done, on_fail=self._arb_failed)
+
+    def _arb_done(self, result: dict):
+        self._arb_last = result
+        self._render_arb()
+        self.arb_button.setEnabled(True)
+
+    def _render_arb(self):
+        result = self._arb_last
+        if not result:
+            return
+        colors = {
+            "error": current["bad_text"],
+            "warning": current["warn_text"],
+            "success": current["ok_text"],
+            "info": current["info_text"],
+        }
+        lines = []
+        device = result["device"]
+        if device:
+            lines.append(f"<b>设备</b>（{device.source}）：{device.text}")
+        for info in result["firmware"]:
+            lines.append(f"<b>固件</b>（{info.source}）：{info.text}")
+        for info in result["firmware"]:
+            if device:
+                level, text = arb.compare(info, device)
+                lines.append(f"<span style='color:{colors[level]}'>{text}</span>")
+            elif info.fused:
+                lines.append(
+                    f"<span style='color:{colors['warning']}'>固件本身带熔断要求 ARB {info.index}，"
+                    "刷前请确认设备当前熔断等级。</span>"
+                )
+        if device and not result["firmware"]:
+            lines.append(
+                f"<span style='color:{colors['info']}'>设备当前熔断等级 {device.index}；"
+                "选择镜像目录后可对比是否会触发熔断。</span>"
+            )
+        if not lines:
+            lines.append("没有可显示的结果。")
+        for error in result["errors"]:
+            lines.append(f"<span style='color:{colors['warning']}'>⚠ {error}</span>")
+        self.arb_result.setText("<br>".join(lines))
+
+    def _arb_failed(self, message: str):
+        self.arb_result.setText(
+            f"<span style='color:{current['bad_text']}'>检测失败：{message}</span>"
+        )
+        self.arb_button.setEnabled(True)
+
+    def _start(self):
+        folder = Path(self.folder.text()).expanduser()
+        if not folder.is_dir():
+            self.status.setText("先选择镜像目录。")
+            return
+        self.start.setEnabled(False)
+        self.status.setText("检查固件 ARB…")
+        run_bg(
+            lambda log: self._firmware_arb(folder),
+            on_ok=lambda fused: self._confirm_flash(folder, fused),
+        )
+
+    @staticmethod
+    def _firmware_arb(folder: Path) -> list:
+        try:
+            return [info for info in arb.firmware_images(folder) if info.fused]
+        except Exception:  # noqa: BLE001 - 没有 xbl_config 就直接刷
+            return []
+
+    def _confirm_flash(self, folder: Path, fused: list):
+        if fused:
+            detail = "\n".join(f"{info.source}：ARB {info.index}" for info in fused)
+            answer = QMessageBox.warning(
+                self,
+                "ARB 熔断提醒",
+                f"这个固件自带熔断要求：\n{detail}\n\n"
+                "如果低于设备当前熔断等级，刷入会无法开机。\n继续刷写吗？",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                self.start.setEnabled(True)
+                self.status.setText("已取消刷写。")
+                return
+        self._run_flash(folder)
+
+    def _run_flash(self, folder: Path):
+        slot = self.slot.currentText() if self.slot.currentIndex() > 0 else "auto"
+        other_slot = self.ab_flash.isChecked()
+        selected = self._selected_images()
+        if not selected:
+            self.start.setEnabled(True)
+            self.status.setText("先勾选要刷的分区。")
+            return
+        self.start.setEnabled(False)
+        self.status.setText("刷写中…")
+
+        def work(log):
+            flash.flash_folder(
+                folder,
+                slot_mode=slot,
+                wipe_data=self.wipe.isChecked(),
+                rebuild_logical=self.rebuild.isChecked(),
+                other_slot=other_slot,
+                reboot_after=self.reboot.isChecked(),
+                only=selected,
+                log=log,
+                progress=lambda i, t, label: bus.progress.emit(i, t, label),
+            )
+
+        def done(_):
+            self.start.setEnabled(True)
+            self.status.setText("刷写完成。")
+            bus.progress_done.emit()
+
+        def failed(message):
+            self.start.setEnabled(True)
+            self.status.setText(f"失败：{message}")
+            bus.progress_done.emit()
+
+        run_bg(work, on_ok=done, on_fail=failed)

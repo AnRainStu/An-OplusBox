@@ -1,0 +1,78 @@
+# An's OPlusBox
+
+OPlus（OPPO / 一加 / realme）设备刷机与玩机工具箱，Python + PySide6，支持 Linux 与 macOS。
+
+灵感与功能参考 [紫罗兰工具箱 VioletToolBox](https://github.com/Smart-Paocai/VioletToolBox)（GPL-3.0，Windows），本项目独立实现，不包含其代码。
+
+## 功能
+
+| 模块 | 状态 |
+|---|---|
+| 液态玻璃界面 + **深色模式**（跟随系统 / 浅色 / 深色） | 可用 |
+| 动效 + 刷机进度条 + 彩色日志（成功绿 / 失败红）；日志可拖动调整高度 | 可用 |
+| 主页：设备信息、设备选择、快捷重启/工具、投屏 | 可用 |
+| OPlus 刷机：可选分区、payload 解包 | 可用（FastbootD 刷全部，modem/频段最后回 Bootloader；普通 / 重建逻辑分区 / 清数据 / AB 通刷 / ARB 提醒） |
+| ARB 熔断检测：当前设备 / 固件镜像 / 两者对比 | 可用（设备侧需要 Root） |
+| Root 修补：KernelSU（自动）、ReSukiSU（自备 .ko），刷完可一键装管理器 APK | 可用，走官方 `ksud boot-patch` |
+| 应用管理：默认只列桌面应用，底层包/overlay 过滤，冻结、卸载、清数据、提 APK、装 APK | 可用 |
+| 文件管理：本地 + 设备双栏（ADB）、MTP 已挂载卷浏览 | 可用 |
+| 解包镜像：boot / init_boot / vendor_boot / payload / OTA，可只解指定分区 | 可用 |
+| 数据备份 | 未开发 |
+
+## 运行
+
+```bash
+cd AnsOPlusBox
+./start.sh
+```
+
+`start.sh` 首次运行会自动建 `.venv` 并安装依赖，之后直接启动；也可以手动：
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -e . && .venv/bin/ans-oplusbox
+```
+
+依赖：`adb` / `fastboot` 缺失时自动下载 platform-tools；首次点「投屏」会自动装 scrcpy。
+
+scrcpy 自动安装的来源是官方发布包：
+
+- Linux x86_64：`scrcpy-linux-x86_64-*.tar.gz`
+- macOS Intel / Apple Silicon：`scrcpy-macos-x86_64-*.tar.gz` / `scrcpy-macos-aarch64-*.tar.gz`
+
+不需要 Homebrew。macOS 官方新版要求 macOS 11+；更老的 Intel 机器装不上时，`关于` 页会提示改用
+MacPorts（`sudo port install scrcpy`）或旧版本。Linux arm64 等没有官方包时，会通过系统包管理器
+（pacman/apt/dnf/zypper，图形授权走 pkexec）安装。
+
+主题默认跟随系统，左下角「自动 / 浅色 / 深色」按钮切换并记住；日志面板可以折叠。
+「自动」在 niri / sway 这类没有 Qt platform theme 的环境下，会依次读 XDG portal 的
+`color-scheme`、`gsettings`（color-scheme / gtk-theme）和 `GTK_THEME`，每 5 秒同步一次系统切换。动效可以用环境变量关掉（低配机或远程桌面）：
+
+```bash
+AN_OPLUSBOX_NO_ANIMATION=1 .venv/bin/ans-oplusbox
+```
+
+退出：侧栏底部「退出」按钮，或 `Ctrl+Q`（macOS 为 `⌘Q`）；刷机/修补任务运行时退出会先确认。
+
+Root 修补需要网络：首次使用时下载 KernelSU 官方 `ksud`，修补过程全部在本机完成。
+KMI 默认从镜像里自动识别；识别失败时在「Root 修补」页手动选对应 `android14-6.1` 之类的 KMI。
+
+Linux 下 adb/fastboot 认不到手机，加一条 udev 规则（Arch/CachyOS 一般已带）：
+
+```bash
+echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="22d9", MODE="0666"' | sudo tee /etc/udev/rules.d/51-android.rules
+sudo udevadm control --reload && sudo udevadm trigger
+```
+
+（一加/OPPO 的 vendor id 是 `22d9`；realme 也是。）
+
+## 注意
+
+- 刷机、解锁、回锁会清数据或变砖。工具只负责执行命令，不做机型校验。
+- ARB 设备侧读的是 `xbl_config_<slot>`（需要 shell 的 Root 权限，Fastboot 模式读不了）；算法同
+  [koaaN/arbextract](https://github.com/koaaN/arbextract)。联发科（天玑）设备没有这个机制。
+- 功能范围只做上面列表里的 8 项：不做 EDL/9008、Super 修复、ROM 下载、模块专区、降级助手、Root 隐藏、数据备份。
+- 只支持 payload.bin / OTA zip 里的镜像；OPPO 官方 `.ofp` / `.ops` 包暂不支持（可用 `oppo_decrypt` 先解）。
+- EDL（9008）刷写、Super 修复暂不包含；Linux 可用 `qdl` / `bkerler/edl`，macOS 建议虚拟机或 Windows 主机。
+- macOS 上 `scrcpy` 需要通过 Homebrew 安装；MTP 需要 Android File Transfer，建议直接用 ADB 模式。
+
+License: GPL-3.0-only
