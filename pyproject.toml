@@ -10,6 +10,10 @@ requires-python = ">=3.11"
 dependencies = ["PySide6-Essentials>=6.6"]
 license = { text = "GPL-3.0-only" }
 
+[project.urls]
+Homepage = "https://github.com/AnRainStu/An-OplusBox"
+Issues = "https://github.com/AnRainStu/An-OplusBox/issues"
+
 [project.gui-scripts]
 ans-oplusbox = "ans_oplusbox.app:main"
 

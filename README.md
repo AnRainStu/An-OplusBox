@@ -76,3 +76,7 @@ sudo udevadm control --reload && sudo udevadm trigger
 - macOS 上 `scrcpy` 需要通过 Homebrew 安装；MTP 需要 Android File Transfer，建议直接用 ADB 模式。
 
 License: GPL-3.0-only
+
+## 链接
+
+- GitHub: https://github.com/AnRainStu/An-OplusBox
