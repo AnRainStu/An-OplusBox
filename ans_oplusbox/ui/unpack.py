@@ -77,6 +77,7 @@ class UnpackPage(Page):
         } or None
         self.start.setEnabled(False)
         self.status.setText("解包中…")
+        bus.progress.emit(0, 0, f"解包 {source.name}")
         while self.form.rowCount():
             self.form.removeRow(0)
 
@@ -98,8 +99,12 @@ class UnpackPage(Page):
         for key, value in summary.items():
             self.form.addRow(QLabel(f"{key}："), QLabel(str(value)))
         self.status.setText(f"完成：{self.outdir.text()}")
+        count = summary.get("分区")
+        detail = f"（{count} 个分区）" if count else ""
+        bus.toast.emit(f"解包完成{detail}：{Path(self.outdir.text()).name}", "ok")
 
     def _failed(self, message: str):
         self.start.setEnabled(True)
         bus.progress_done.emit()
         self.status.setText(f"失败：{message}")
+        bus.toast.emit(f"解包失败：{message}", "bad")

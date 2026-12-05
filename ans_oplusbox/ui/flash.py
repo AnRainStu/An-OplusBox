@@ -193,6 +193,7 @@ class FlashPage(Page):
         if not outdir:
             return
         self.status.setText("解包中…")
+        bus.progress.emit(0, 0, f"解包 {Path(path).name}")
 
         def work(log):
             bootimg.unpack(Path(path), Path(outdir), log)
@@ -205,6 +206,8 @@ class FlashPage(Page):
         self.folder.setText(str(folder))
         self._scan()
         self.status.setText(f"解包完成：{folder}")
+        bus.progress_done.emit()
+        bus.toast.emit(f"OTA 解包完成：{Path(folder).name}", "ok")
 
     def _check_arb(self):
         mode = self.arb_mode.currentIndex()
@@ -345,10 +348,12 @@ class FlashPage(Page):
             self.start.setEnabled(True)
             self.status.setText("刷写完成。")
             bus.progress_done.emit()
+            bus.toast.emit("刷写完成，设备正在重启", "ok")
 
         def failed(message):
             self.start.setEnabled(True)
             self.status.setText(f"失败：{message}")
             bus.progress_done.emit()
+            bus.toast.emit(f"刷写失败：{message}", "bad")
 
         run_bg(work, on_ok=done, on_fail=failed)

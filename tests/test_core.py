@@ -95,6 +95,43 @@ def make_shifted_payload(path: Path) -> None:
 
 
 class PayloadTest(unittest.TestCase):
+    def test_parallel_progress(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "payload.bin"
+            blocks = {
+                name: name.encode().ljust(4096, b"\0") for name in ("a", "b", "c")
+            }
+            manifest = b"".join(
+                field(
+                    13,
+                    partition(
+                        name,
+                        4096,
+                        [operation(payload.OP_REPLACE, 0, data, 0, 1)],
+                    ),
+                )
+                for name, data in blocks.items()
+            )
+            body = b"".join(blocks.values())
+            src.write_bytes(
+                b"CrAU"
+                + (2).to_bytes(8, "big")
+                + len(manifest).to_bytes(8, "big")
+                + manifest
+                + body
+            )
+            seen = []
+            files = payload.extract(
+                src,
+                Path(tmp) / "out",
+                log=lambda _: None,
+                progress=lambda done, total, label: seen.append((done, total)),
+                workers=3,
+            )
+            self.assertEqual(len(files), 3)
+            self.assertEqual(seen[-1][0], seen[-1][1])
+            self.assertEqual({p.name for p in files}, {"a.img", "b.img", "c.img"})
+
     def test_extract_shifted_header(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "payload.bin"

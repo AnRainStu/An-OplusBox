@@ -5,15 +5,17 @@ from __future__ import annotations
 import sys
 
 from PySide6.QtCore import (
+    QByteArray,
     QEasingCurve,
     QPropertyAnimation,
     Qt,
     QTimer,
     QVariantAnimation,
 )
-from PySide6.QtGui import QFont, QKeySequence, QShortcut
+from PySide6.QtGui import QFont, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -25,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from . import APP_NAME, __version__
 from .core import config
+from .core.notify import notify
 from .ui.about import AboutPage
 from .ui.apps import AppsPage
 from .ui.base import LogView, bus, busy, button, start_polling, state
@@ -60,11 +63,77 @@ THEME_LABELS = {"auto": "自动", "light": "浅色", "dark": "深色"}
 LOG_HEIGHT = 200
 
 
+class Toast(QLabel):
+    """右下角浮层：任务完成/失败的即时提示。"""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setObjectName("toast")
+        self.setWordWrap(True)
+        self.setMinimumWidth(280)
+        self.setMaximumWidth(430)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setVisible(False)
+        self._effect = QGraphicsOpacityEffect(self)
+        self._effect.setOpacity(0.0)
+        self.setGraphicsEffect(self._effect)
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.timeout.connect(self._fade_out)
+        self._animation = None
+
+    def show_message(self, text: str, level: str = "ok"):
+        self.setProperty("level", level)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.setText(text if len(text) <= 160 else text[:159] + "…")
+        self.adjustSize()
+        self._place()
+        self.raise_()
+        self.setVisible(True)
+        self._fade_to(1.0, 160)
+        self._hide_timer.start(4200)
+
+    def _place(self):
+        parent = self.parentWidget()
+        if parent is None:
+            return
+        margin = 22
+        self.move(
+            max(margin, parent.width() - self.width() - margin),
+            max(margin, parent.height() - self.height() - margin - 18),
+        )
+
+    def _fade_to(self, target: float, duration: int):
+        if self._animation:
+            try:
+                self._animation.stop()
+            except RuntimeError:
+                pass
+        animation = QPropertyAnimation(self._effect, b"opacity", self)
+        animation.setDuration(duration)
+        animation.setStartValue(self._effect.opacity())
+        animation.setEndValue(target)
+        animation.finished.connect(animation.deleteLater)
+        self._animation = animation
+        animation.start()
+
+    def _fade_out(self):
+        self._fade_to(0.0, 220)
+        QTimer.singleShot(240, self.hide)
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"{APP_NAME} {__version__}")
         self.resize(1180, 820)
+        saved_geometry = config.get("window_geometry")
+        if saved_geometry:
+            try:
+                self.restoreGeometry(QByteArray.fromBase64(saved_geometry.encode()))
+            except (ValueError, TypeError):
+                pass
         self._window_animation = None
         self._log_animation = None
         self._log_visible = True
@@ -102,10 +171,21 @@ class MainWindow(QMainWindow):
         progress_row.addWidget(self.progress, 1)
         progress_row.addWidget(self.progress_label)
 
+        log_header = QHBoxLayout()
+        log_title = QLabel("日志")
+        log_title.setObjectName("logHeader")
+        log_header.addWidget(log_title)
+        log_header.addStretch(1)
+        log_header.addWidget(
+            button("复制", self._copy_log, flat=True, tip="复制全部日志")
+        )
+        log_header.addWidget(button("清空", self._clear_log, flat=True, tip="清空日志"))
+
         log_box = QWidget()
         log_layout = QVBoxLayout(log_box)
         log_layout.setContentsMargins(0, 0, 0, 0)
         log_layout.setSpacing(6)
+        log_layout.addLayout(log_header)
         log_layout.addLayout(progress_row)
         log_layout.addWidget(self.log, 1)
 
@@ -146,6 +226,8 @@ class MainWindow(QMainWindow):
         state.changed.connect(self._update_status)
         bus.progress.connect(self._on_progress)
         bus.progress_done.connect(self._hide_progress)
+        bus.toast.connect(self._show_toast)
+        self.toast = Toast(self.centralWidget())
         start_polling(self)
         self._sync_theme_button()
 
@@ -241,6 +323,10 @@ class MainWindow(QMainWindow):
 
     def _apply_default_log_size(self):
         total = self.log_split.height()
+        saved = config.get("log_sizes")
+        if isinstance(saved, list) and len(saved) == 2 and sum(saved) > 100:
+            self.log_split.setSizes([int(saved[0]), int(saved[1])])
+            return
         if total > LOG_HEIGHT + 120:
             self.log_split.setSizes([total - LOG_HEIGHT, LOG_HEIGHT])
 
@@ -263,6 +349,13 @@ class MainWindow(QMainWindow):
         animation.start()
 
     def closeEvent(self, event):
+        try:
+            config.set(
+                "window_geometry", bytes(self.saveGeometry().toBase64()).decode()
+            )
+            config.set("log_sizes", [int(size) for size in self.log_split.sizes()])
+        except Exception as exc:  # noqa: BLE001 - 关闭时保存失败不影响退出
+            print(f"保存窗口状态失败：{exc}")
         if busy():
             answer = QMessageBox.question(
                 self,
@@ -294,6 +387,22 @@ class MainWindow(QMainWindow):
         self.progress_label.setVisible(False)
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
+
+    def _copy_log(self):
+        QGuiApplication.clipboard().setText(self.log.toPlainText())
+
+    def _clear_log(self):
+        self.log.clear()
+
+    def _show_toast(self, text: str, level: str = "ok"):
+        self.toast.show_message(text, level)
+        if not self.isActiveWindow():
+            notify(APP_NAME, text)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "toast"):
+            self.toast._place()
 
     def _update_status(self):
         if not state.devices:

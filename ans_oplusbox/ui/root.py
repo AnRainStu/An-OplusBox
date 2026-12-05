@@ -153,11 +153,13 @@ class RootPage(Page):
             self.flash_button.setEnabled(True)
             self.status.setText(f"{result.provider} 修补完成，刷入后重启生效。")
             bus.progress_done.emit()
+            bus.toast.emit(f"{result.provider} 修补完成：{result.image.name}", "ok")
 
         def failed(message):
             self.start.setEnabled(True)
             self.status.setText(f"失败：{message}")
             bus.progress_done.emit()
+            bus.toast.emit(f"修补失败：{message}", "bad")
 
         run_bg(work, on_ok=done, on_fail=failed)
 
@@ -180,11 +182,13 @@ class RootPage(Page):
             self.manager.setEnabled(True)
             self.status.setText(f"已安装管理器：{name}")
             bus.progress_done.emit()
+            bus.toast.emit(f"已安装管理器：{name}", "ok")
 
         def failed(message):
             self.manager.setEnabled(True)
             self.status.setText(f"失败：{message}")
             bus.progress_done.emit()
+            bus.toast.emit(f"安装管理器失败：{message}", "bad")
 
         run_bg(work, on_ok=done, on_fail=failed)
 

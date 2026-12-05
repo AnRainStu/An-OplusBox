@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel
 
 from .. import APP_NAME, __version__
 from ..core import config, files, tools
-from .base import Page, button, group, run_bg
+from .base import Page, bus, button, group, run_bg
 
 
 class AboutPage(Page):
@@ -54,6 +54,20 @@ class AboutPage(Page):
         row.addStretch(1)
         self.body.addLayout(row)
         self.body.addStretch(1)
+
+    def _install(self, action, label: str):
+        bus.progress.emit(0, 0, f"安装 {label}")
+        run_bg(
+            action,
+            on_ok=lambda _: (
+                bus.progress_done.emit(),
+                bus.toast.emit(f"{label} 已安装", "ok"),
+            ),
+            on_fail=lambda message: (
+                bus.progress_done.emit(),
+                bus.toast.emit(f"{label} 失败：{message}", "bad"),
+            ),
+        )
 
     def _reset(self):
         for key in (

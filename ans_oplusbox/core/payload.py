@@ -1,4 +1,4 @@
-"""payload.bin 解析与解包（纯 Python，无外部工具）。
+"""payload.bin 解析与解包（纯 Python，流式 + 多线程）。
 
 只支持全量包里的 REPLACE / REPLACE_XZ / REPLACE_BZ / ZERO / DISCARD；
 差分包（BSDIFF / SOURCE_COPY 等）需要原厂镜像做基准，直接报错。
@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import bz2
 import lzma
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -120,18 +122,7 @@ def parse_manifest(buf: bytes) -> list[Partition]:
     return partitions
 
 
-# ---------- 解包 ----------
-
-
-def _decompress(op: Op, raw: bytes) -> bytes:
-    if op.type == OP_REPLACE:
-        return raw
-    if op.type == OP_REPLACE_XZ:
-        return lzma.decompress(raw)
-    if op.type == OP_REPLACE_BZ:
-        return bz2.decompress(raw)
-    raise BoxError(f"不支持的差分包操作类型 {op.type}（需要原厂镜像做基准）")
-
+# ---------- 定位 manifest / 数据区 ----------
 
 MAX_SIGNATURE = 1 << 20
 
@@ -199,7 +190,6 @@ def locate(handle) -> tuple[list[Partition], int]:
         for data_start in candidates:
             if _probe_data(handle, partitions, data_start):
                 return partitions, data_start
-        # 没有压缩操作可校验（全是 REPLACE）时按最可能的布局走
         if not any(
             op.type in (OP_REPLACE_XZ, OP_REPLACE_BZ)
             for part in partitions
@@ -210,18 +200,51 @@ def locate(handle) -> tuple[list[Partition], int]:
     raise BoxError("payload 元数据损坏（找不到有效的 manifest / 数据区）")
 
 
-def read_payload(path: Path, names: set[str] | None = None) -> list[Partition]:
-    with open(path, "rb") as handle:
-        partitions, data_start = locate(handle)
-        for part in partitions:
-            if names and part.name not in names:
+# ---------- 解包 ----------
+
+
+def _decompress(op: Op, raw: bytes) -> bytes:
+    if op.type == OP_REPLACE:
+        return raw
+    if op.type == OP_REPLACE_XZ:
+        return lzma.decompress(raw)
+    if op.type == OP_REPLACE_BZ:
+        return bz2.decompress(raw)
+    raise BoxError(f"不支持的差分包操作类型 {op.type}（需要原厂镜像做基准）")
+
+
+def _extract_one(
+    path: Path,
+    data_start: int,
+    part: Partition,
+    outdir: Path,
+    log,
+    cancel,
+    tick,
+) -> Path:
+    target = outdir / f"{part.name}.img"
+    log(f"解包 {part.name} …")
+    with open(path, "rb") as src, open(target, "wb") as out:
+        out.truncate(part.size)
+        for op in part.ops:
+            if cancel():
+                raise BoxError("已取消")
+            if op.type in (OP_ZERO, OP_DISCARD):
+                tick(part.name)
                 continue
-            for op in part.ops:
-                if op.type in (OP_ZERO, OP_DISCARD):
-                    continue
-                handle.seek(data_start + op.data_offset)
-                op._raw = handle.read(op.data_length)  # type: ignore[attr-defined]
-    return partitions
+            src.seek(data_start + op.data_offset)
+            data = _decompress(op, src.read(op.data_length))
+            pos = 0
+            for start_block, blocks in op.dst_extents:
+                length = min(blocks * BLOCK, len(data) - pos)
+                if length <= 0:
+                    break
+                out.seek(start_block * BLOCK)
+                out.write(data[pos : pos + length])
+                pos += length
+            tick(part.name)
+    log(f"  → {target} ({target.stat().st_size / 1048576:.1f} MB)")
+    return target
 
 
 def extract(
@@ -231,35 +254,53 @@ def extract(
     log=print,
     cancel=lambda: False,
     progress=None,
+    workers: int = 4,
 ) -> list[Path]:
-    """把 payload.bin 里的分区释放成 <outdir>/<分区>.img。"""
+    """把 payload.bin 里的分区释放成 <outdir>/<分区>.img，流式读取、多线程解压。"""
     outdir.mkdir(parents=True, exist_ok=True)
-    partitions = read_payload(path, names)
-    written = []
-    targets = [p for p in partitions if not names or p.name in names]
-    for index, part in enumerate(targets):
+    with open(path, "rb") as handle:
+        partitions, data_start = locate(handle)
+
+    targets = [part for part in partitions if not names or part.name in names]
+    if not targets:
+        raise BoxError("没有匹配的分区")
+
+    total = sum(len(part.ops) for part in targets) or len(targets)
+    lock = threading.Lock()
+    done = 0
+
+    def tick(name: str):
+        nonlocal done
+        with lock:
+            done += 1
+            current = done
         if progress:
-            progress(index, len(targets), part.name)
-        log(f"解包 {part.name} …")
-        target = outdir / f"{part.name}.img"
-        with open(target, "wb") as out:
-            out.truncate(part.size)
-            for op in part.ops:
-                if cancel():
-                    raise BoxError("已取消")
-                if op.type in (OP_ZERO, OP_DISCARD):
-                    continue
-                data = _decompress(op, op._raw)  # type: ignore[attr-defined]
-                pos = 0
-                for start, blocks in op.dst_extents:
-                    length = min(blocks * BLOCK, len(data) - pos)
-                    if length <= 0:
-                        break
-                    out.seek(start * BLOCK)
-                    out.write(data[pos : pos + length])
-                    pos += length
-        written.append(target)
-        log(f"  → {target} ({target.stat().st_size / 1048576:.1f} MB)")
+            progress(current, total, name)
+
     if progress:
-        progress(len(targets), len(targets), "解包完成")
-    return written
+        progress(0, total, targets[0].name)
+
+    def job(part: Partition) -> Path:
+        return _extract_one(path, data_start, part, outdir, log, cancel, tick)
+
+    written: list[Path] = []
+    futures = []
+    if workers > 1 and len(targets) > 1:
+        pool = ThreadPoolExecutor(max_workers=min(workers, len(targets)))
+        try:
+            futures = [pool.submit(job, part) for part in targets]
+            for future in as_completed(futures):
+                written.append(future.result())
+        except Exception:
+            for future in futures:
+                future.cancel()
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+        pool.shutdown(wait=True)
+    else:
+        for part in targets:
+            written.append(job(part))
+
+    if progress:
+        progress(total, total, "解包完成")
+    return sorted(written)

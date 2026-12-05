@@ -108,6 +108,8 @@ LIGHT = {
     "tab_selected": "rgba(255, 255, 255, 0.95)",
     "checkbox_bg": "rgba(255, 255, 255, 0.8)",
     "checkbox_border": "rgba(120, 135, 160, 0.55)",
+    "toast_bg": "rgba(255, 255, 255, 0.96)",
+    "toast_border": "rgba(120, 140, 170, 0.35)",
     "tooltip_bg": "rgba(255, 255, 255, 0.98)",
     "tooltip_border": "#d6ddec",
     "solid_base": "#ffffff",
@@ -175,6 +177,8 @@ DARK = {
     "tab_selected": "rgba(255, 255, 255, 0.16)",
     "checkbox_bg": "rgba(255, 255, 255, 0.09)",
     "checkbox_border": "rgba(255, 255, 255, 0.28)",
+    "toast_bg": "rgba(24, 30, 44, 0.96)",
+    "toast_border": "rgba(255, 255, 255, 0.18)",
     "tooltip_bg": "rgba(24, 30, 44, 0.98)",
     "tooltip_border": "rgba(255, 255, 255, 0.14)",
     "solid_base": "#131a29",
@@ -766,6 +770,19 @@ QProgressBar::chunk {{ background: {ACCENT}; border-radius: 7px; margin: 1px; }}
 QStatusBar {{ background: transparent; color: {t["muted"]}; }}
 QToolTip {{ background: {t["tooltip_bg"]}; color: {t["text"]}; border: 1px solid {t["tooltip_border"]};
             border-radius: 8px; padding: 6px 8px; }}
+
+QLabel#toast {{
+    background: {t["toast_bg"]};
+    color: {t["text"]};
+    border: 1px solid {t["toast_border"]};
+    border-radius: 12px;
+    padding: 10px 16px;
+    font-size: 13px;
+}}
+QLabel#toast[level="ok"] {{ border-color: {t["log_ok"]}; }}
+QLabel#toast[level="bad"] {{ border-color: {t["log_bad"]}; }}
+QLabel#toast[level="warn"] {{ border-color: {t["log_warn"]}; }}
+QLabel#logHeader {{ color: {t["muted"]}; font-size: 11px; }}
 
 QComboBox::down-arrow {{ image: url("{arrow}"); width: 14px; height: 14px; }}
 """

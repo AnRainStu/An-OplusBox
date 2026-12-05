@@ -25,6 +25,7 @@ class Bus(QObject):
     theme_changed = Signal()
     progress = Signal(int, int, str)
     progress_done = Signal()
+    toast = Signal(str, str)
 
 
 bus = Bus()

@@ -167,10 +167,22 @@ class HomePage(Page):
         run_bg(lambda log: dev.wireless_connect(device, log))
 
     def _install_tools(self):
+        bus.progress.emit(0, 0, "下载 platform-tools")
+
         def work(log):
             tools.install_platform_tools(log)
 
-        run_bg(work, on_ok=lambda _: (state.refresh(), self._update_hint()))
+        def done(_):
+            state.refresh()
+            self._update_hint()
+            bus.progress_done.emit()
+            bus.toast.emit("platform-tools 已安装", "ok")
+
+        def failed(message):
+            bus.progress_done.emit()
+            bus.toast.emit(f"安装 platform-tools 失败：{message}", "bad")
+
+        run_bg(work, on_ok=done, on_fail=failed)
 
     def _scrcpy(self):
         device = state.current_adb()
@@ -182,11 +194,19 @@ class HomePage(Page):
             self._launch_scrcpy(path, device.serial)
             return
         bus.log.emit("未安装 scrcpy，正在自动下载（首次约 17 MB）…")
-        run_bg(
-            tools.ensure_scrcpy,
-            on_ok=lambda installed: self._launch_scrcpy(installed, device.serial),
-            on_fail=lambda message: bus.log.emit(f"✗ scrcpy 安装失败：{message}"),
-        )
+        bus.progress.emit(0, 0, "下载 scrcpy")
+
+        def installed(path):
+            bus.progress_done.emit()
+            bus.toast.emit("scrcpy 已安装，正在启动投屏", "ok")
+            self._launch_scrcpy(path, device.serial)
+
+        def failed(message):
+            bus.progress_done.emit()
+            bus.log.emit(f"✗ scrcpy 安装失败：{message}")
+            bus.toast.emit(f"scrcpy 安装失败：{message}", "bad")
+
+        run_bg(tools.ensure_scrcpy, on_ok=installed, on_fail=failed)
 
     def _launch_scrcpy(self, path: str, serial: str):
         cmd = [path, "-s", serial, "--stay-awake"]
