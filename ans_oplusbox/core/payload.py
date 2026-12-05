@@ -294,7 +294,7 @@ def extract(
         except Exception:
             for future in futures:
                 future.cancel()
-            pool.shutdown(wait=False, cancel_futures=True)
+            pool.shutdown(cancel_futures=True)
             raise
         pool.shutdown(wait=True)
     else:

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -95,6 +96,36 @@ def make_shifted_payload(path: Path) -> None:
 
 
 class PayloadTest(unittest.TestCase):
+    def test_unpack_ota_zip_progress(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            src = folder / "payload.bin"
+            make_payload(src)
+            ota = folder / "ota.zip"
+            seen = []
+            for index, member in enumerate(("payload.bin", "firmware/payload.bin")):
+                with self.subTest(member=member):
+                    with ZipFile(ota, "w", compression=ZIP_DEFLATED) as archive:
+                        archive.write(src, member)
+
+                    seen.clear()
+                    outdir = folder / str(index)
+                    summary = bootimg.unpack(
+                        ota,
+                        outdir,
+                        log=lambda _: None,
+                        progress=lambda done, total, _: seen.append((done, total)),
+                    )
+                    images = Path(summary["输出"])
+                    self.assertEqual(summary["分区"], 1)
+                    self.assertEqual(
+                        (images / "boot.img").read_bytes(),
+                        b"A" * 4096 + b"B" * 4096 + b"\0" * 4096,
+                    )
+                    self.assertEqual(list(outdir.iterdir()), [images])
+                    self.assertIn((1, 3), seen)
+                    self.assertEqual(seen[-1], (3, 3))
+
     def test_parallel_progress(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "payload.bin"

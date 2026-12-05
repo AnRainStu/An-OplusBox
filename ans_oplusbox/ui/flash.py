@@ -196,18 +196,24 @@ class FlashPage(Page):
         bus.progress.emit(0, 0, f"解包 {Path(path).name}")
 
         def work(log):
-            bootimg.unpack(Path(path), Path(outdir), log)
-            images_dir = Path(outdir) / "images"
-            return images_dir if images_dir.is_dir() else Path(outdir)
+            summary = bootimg.unpack(
+                Path(path), Path(outdir), log, progress=bus.progress.emit
+            )
+            return Path(summary.get("输出", outdir))
 
-        run_bg(work, on_ok=self._unpacked)
+        def failed(message):
+            self.status.setText(f"解包失败：{message}")
+            bus.progress_done.emit()
+            bus.toast.emit(f"解包失败：{message}", "bad")
+
+        run_bg(work, on_ok=self._unpacked, on_fail=failed)
 
     def _unpacked(self, folder: Path):
         self.folder.setText(str(folder))
         self._scan()
         self.status.setText(f"解包完成：{folder}")
         bus.progress_done.emit()
-        bus.toast.emit(f"OTA 解包完成：{Path(folder).name}", "ok")
+        bus.toast.emit(f"OTA 解包完成：{folder.name}", "ok")
 
     def _check_arb(self):
         mode = self.arb_mode.currentIndex()

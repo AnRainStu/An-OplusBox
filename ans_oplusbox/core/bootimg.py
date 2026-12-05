@@ -13,6 +13,7 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .proc import BoxError
 
@@ -160,29 +161,34 @@ def _vendor(data: bytes, outdir: Path, log) -> dict:
 def _zip(
     path: Path, outdir: Path, log, names: set[str] | None = None, progress=None
 ) -> dict:
-    """OTA zip：释放 payload.bin / boot.img，再交给对应解析器。"""
+    """把 OTA ZIP 中的 payload.bin 解成分区镜像。"""
     from . import payload
 
     with zipfile.ZipFile(path) as zf:
-        names = zf.namelist()
-        inner = next((n for n in ("payload.bin",) if n in names), None)
-        if inner:
-            target = outdir / "payload.bin"
-            log(f"释放 {inner} …")
-            with zf.open(inner) as src, open(target, "wb") as dst:
-                shutil.copyfileobj(src, dst, 1 << 20)
-            images = payload.extract(
-                target, outdir / "images", names=names, log=log, progress=progress
-            )
-            return {
-                "格式": "OTA payload",
-                "分区": len(images),
-                "输出": str(outdir / "images"),
-            }
-        boot = next((n for n in names if n.endswith("boot.img")), None)
+        entries = [entry for entry in zf.infolist() if not entry.is_dir()]
+        payloads = [
+            entry for entry in entries if Path(entry.filename).name == "payload.bin"
+        ]
+        if len(payloads) > 1:
+            raise BoxError("OTA ZIP 中有多个 payload.bin，无法确定要解包的文件")
+        if payloads:
+            images_dir = outdir / "images"
+            log(f"从 OTA ZIP 提取 {payloads[0].filename} …")
+            with TemporaryDirectory(dir=outdir) as tmp:
+                target = Path(tmp) / "payload.bin"
+                with zf.open(payloads[0]) as src, target.open("wb") as dst:
+                    shutil.copyfileobj(src, dst, 1 << 20)
+                log("开始将 payload.bin 解成分区镜像 …")
+                images = payload.extract(
+                    target, images_dir, names=names, log=log, progress=progress
+                )
+            return {"格式": "OTA payload", "分区": len(images), "输出": str(images_dir)}
+        boot = next(
+            (entry for entry in entries if entry.filename.endswith("boot.img")), None
+        )
         if boot:
-            target = outdir / Path(boot).name
-            with zf.open(boot) as src, open(target, "wb") as dst:
+            target = outdir / Path(boot.filename).name
+            with zf.open(boot) as src, target.open("wb") as dst:
                 shutil.copyfileobj(src, dst, 1 << 20)
             return unpack(target, outdir / "boot", log)
     raise BoxError("zip 里没有 payload.bin 或 boot.img")
