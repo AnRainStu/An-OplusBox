@@ -456,7 +456,7 @@ def flash_folder(
             else None
         )
         try:
-            run(
+            output = run(
                 [tools.fastboot(), "-s", serial, *step.args],
                 log=log,
                 timeout=1800,
@@ -469,6 +469,12 @@ def flash_folder(
             ):
                 raise
             log(f"{step.args[1]} 已不存在，继续。")
+        else:
+            if not step.fastbootd and "Fetching super" in output:
+                log(
+                    "  ⚠ Bootloader 不实现 is-logical 探测，上面的 super fetch 不可用属正常，"
+                    "不影响本次分区写入。"
+                )
         if step.args[0] == "resize-logical-partition":
             part, requested = step.args[1:]
             reported = getvar(serial, f"partition-size:{part}")

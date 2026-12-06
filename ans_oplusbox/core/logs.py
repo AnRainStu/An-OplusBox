@@ -12,6 +12,9 @@ def classify(line: str) -> str:
     text = line.strip().lower()
     if not text:
         return ""
+    # Bootloader 不实现 is-logical，fastboot 探测 super 失败是正常回退，不是刷写错误
+    if "fetching super" in text or "failed to fetch first" in text:
+        return "warn"
     if any(word in text for word in BAD):
         return "bad"
     if any(word in text for word in WARN):

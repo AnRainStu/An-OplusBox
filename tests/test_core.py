@@ -14,7 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ans_oplusbox.core import apps, arb, bootimg, device, flash, payload, tools
+from ans_oplusbox.core import apps, arb, bootimg, device, flash, logs, payload, tools
 from ans_oplusbox.core.files import _parse_ls_line
 from ans_oplusbox.core.proc import BoxError, format_command
 
@@ -334,6 +334,31 @@ class LsParseTest(unittest.TestCase):
         self.assertEqual(link.name, "/sdcard")
 
         self.assertIsNone(_parse_ls_line("total 42"))
+
+
+class LogClassifyTest(unittest.TestCase):
+    def test_super_probe_failure_is_a_warning(self):
+        self.assertEqual(
+            logs.classify(
+                "Fetching super (offset=0, size=100000)  FAILED (fetch:super:0x0:0x100000 request failed)"
+            ),
+            "warn",
+        )
+        self.assertEqual(
+            logs.classify("Failed to fetch first 1048576 bytes of super partition"),
+            "warn",
+        )
+        self.assertEqual(
+            logs.classify("✗ fastboot 执行失败（1）：Writing failed"), "bad"
+        )
+        self.assertEqual(logs.classify("Finished. Total time: 6.148s"), "ok")
+        self.assertEqual(
+            logs.classify(
+                "  ⚠ Bootloader 不实现 is-logical 探测，上面的 super fetch 不可用属正常，"
+                "不影响本次分区写入。"
+            ),
+            "warn",
+        )
 
 
 class PlatformToolsTest(unittest.TestCase):
