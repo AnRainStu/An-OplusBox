@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+from threading import Timer
 
 
 class BoxError(RuntimeError):
@@ -17,33 +18,81 @@ def format_command(cmd) -> str:
     return " ".join(f'"{part}"' if " " in part else part for part in parts)
 
 
-def run(cmd, cwd=None, timeout: int | None = None, log=print) -> str:
+def _stream(cmd, cwd, timeout, on_line) -> subprocess.CompletedProcess:
+    with subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+    ) as proc:
+        timed_out = False
+
+        def expire():
+            nonlocal timed_out
+            if proc.poll() is None:
+                timed_out = True
+                proc.kill()
+
+        timer = Timer(timeout, expire) if timeout is not None else None
+        if timer is not None:
+            timer.start()
+        lines = []
+        try:
+            for line in proc.stdout:
+                lines.append(line)
+                on_line(line.rstrip())
+            proc.wait()
+        finally:
+            if timer is not None:
+                timer.cancel()
+            if proc.poll() is None:
+                proc.kill()
+        if timed_out:
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        return subprocess.CompletedProcess(cmd, proc.returncode, "".join(lines))
+
+
+def run(cmd, cwd=None, timeout: int | None = None, log=print, on_line=None) -> str:
     log("$ " + format_command(cmd))
+    args = [str(c) for c in cmd]
+
+    def log_live(line: str):
+        if line.strip():
+            log("  " + line)
+            on_line(line.lstrip())
+
     try:
-        proc = subprocess.run(
-            [str(c) for c in cmd],
-            check=False,
-            cwd=str(cwd) if cwd else None,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            errors="replace",
-        )
+        if on_line is not None:
+            proc = _stream(args, cwd, timeout, log_live)
+        else:
+            proc = subprocess.run(
+                args,
+                check=False,
+                cwd=str(cwd) if cwd else None,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                errors="replace",
+            )
     except FileNotFoundError as exc:
         raise BoxError(f"找不到命令：{cmd[0]}") from exc
     except subprocess.TimeoutExpired as exc:
-        raise BoxError(f"命令超时：{' '.join(cmd[:3])}") from exc
+        raise BoxError(f"命令超时：{format_command(cmd[:3])}") from exc
 
-    for line in (proc.stdout or "").splitlines():
-        if line.strip():
-            log("  " + line.rstrip())
-    for line in (proc.stderr or "").splitlines():
-        if line.strip():
-            log("  " + line.rstrip())
+    if on_line is None:
+        for output in (proc.stdout, proc.stderr):
+            for line in (output or "").splitlines():
+                if line.strip():
+                    log("  " + line.rstrip())
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        reason = next(
+            (line.strip() for line in detail if "FAILED (remote:" in line), ""
+        )
         raise BoxError(
-            f"{cmd[0]} 执行失败（{proc.returncode}）：{detail[-1] if detail else ''}"
+            f"{cmd[0]} 执行失败（{proc.returncode}）：{reason or (detail[-1] if detail else '')}"
         )
     return proc.stdout
 

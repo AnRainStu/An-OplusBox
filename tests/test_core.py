@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -339,48 +340,71 @@ class FlashPlanTest(unittest.TestCase):
     def test_plan_slots_and_rebuild(self):
         with tempfile.TemporaryDirectory() as tmp:
             images = {}
-            for name in ("boot", "system", "vendor"):
+            for name in ("boot", "product", "system", "modem"):
                 path = Path(tmp) / f"{name}.img"
                 path.write_bytes(b"\x00" * 4096)
                 images[name] = path
-            steps = flash.build_plan(images, "b", wipe_data=True, rebuild_logical=True)
-            descs = [s.desc for s in steps]
-            self.assertEqual(descs[0], "清除数据（userdata / metadata）")
-            self.assertTrue(any("boot" in d and "→" not in d for d in descs))
-            self.assertTrue(
-                any("delete-logical-partition" in " ".join(s.args) for s in steps)
+            steps = flash.build_plan(
+                images,
+                "b",
+                wipe_data=True,
+                rebuild_logical=True,
+                cows=("system_b-cow",),
             )
             self.assertEqual(
-                [s.args[-2:] for s in steps if s.args[0] == "flash"],
+                [step.args for step in steps],
                 [
-                    ["boot", str(images["boot"])],
-                    ["system_b", str(images["system"])],
-                    ["vendor_b", str(images["vendor"])],
+                    ["delete-logical-partition", "system_b-cow"],
+                    ["--slot", "a", "flash", "boot", str(images["boot"])],
+                    ["set_active", "a"],
+                    ["delete-logical-partition", "product_a"],
+                    ["delete-logical-partition", "system_a"],
+                    ["delete-logical-partition", "product_b"],
+                    ["delete-logical-partition", "system_b"],
+                    ["create-logical-partition", "product_a", "40"],
+                    ["create-logical-partition", "system_a", "40"],
+                    ["resize-logical-partition", "product_a", "4096"],
+                    ["resize-logical-partition", "system_a", "4096"],
+                    ["flash", "product_a", str(images["product"])],
+                    ["flash", "system_a", str(images["system"])],
+                    ["flash", "modem_a", str(images["modem"])],
+                    ["flash", "modem_b", str(images["modem"])],
+                    ["-w"],
                 ],
             )
-            self.assertTrue(
-                all(
-                    s.fastbootd
-                    for s in steps
-                    if "system" in " ".join(s.args) or "vendor" in " ".join(s.args)
-                )
+            self.assertEqual(
+                [s.args[1] for s in steps if not s.fastbootd], ["modem_a", "modem_b"]
             )
+            from_a = flash.build_plan(images, "a", rebuild_logical=True)
+            self.assertEqual(
+                [s.args[:2] for s in from_a[:8]], [s.args[:2] for s in steps[3:11]]
+            )
+            self.assertEqual(from_a[8].args[:4], ["--slot", "a", "flash", "boot"])
 
-    def test_split_fastbootd_and_late(self):
+    def test_normal_plan_keeps_logical_partitions(self):
         with tempfile.TemporaryDirectory() as tmp:
             images = {}
-            for name in ("modem", "boot", "system", "vendor"):
+            for name, size in (
+                ("modem", 4),
+                ("system", 3),
+                ("boot", 2),
+                ("modemst1", 1),
+            ):
                 path = Path(tmp) / f"{name}.img"
-                path.write_bytes(b"\x00" * 4096)
+                path.write_bytes(b"\x00" * size)
                 images[name] = path
-            steps = flash.build_plan(images, "a", rebuild_logical=True)
-            fastbootd, late = flash.split_steps(steps)
-            self.assertTrue(fastbootd and late)
-            self.assertTrue(all(step.fastbootd for step in fastbootd))
-            self.assertTrue(all(not step.fastbootd for step in late))
-            self.assertTrue(any("system" in " ".join(step.args) for step in fastbootd))
-            self.assertTrue(any("boot" in " ".join(step.args) for step in fastbootd))
-            self.assertTrue(any("modem" in " ".join(step.args) for step in late))
+            steps = flash.build_plan(images, "a")
+            self.assertEqual([step.image_bytes for step in steps], [1, 2, 3, 4, 4])
+            self.assertEqual(
+                [(step.args[-3], step.args[-2], step.fastbootd) for step in steps],
+                [
+                    ("flash", "modemst1", True),
+                    ("flash", "boot", True),
+                    ("flash", "system_a", True),
+                    ("flash", "modem_a", False),
+                    ("flash", "modem_b", False),
+                ],
+            )
 
     def test_only_requires_selection(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -389,12 +413,119 @@ class FlashPlanTest(unittest.TestCase):
                 flash.flash_folder(Path(tmp), only=set(), log=lambda _: None)
             self.assertIn("勾选", str(ctx.exception))
 
-    def test_other_slot_prefix(self):
+    def test_ab_plan_flashes_physical_then_rebuilds_logical_on_other_slot(self):
         with tempfile.TemporaryDirectory() as tmp:
-            image = Path(tmp) / "boot.img"
-            image.write_bytes(b"\x00" * 4096)
-            steps = flash.build_plan({"boot": image}, "a", other_slot=True)
-            self.assertEqual(steps[-1].args[:2], ["--slot", "other"])
+            images = {}
+            for name in ("boot", "product"):
+                image = Path(tmp) / f"{name}.img"
+                image.write_bytes(b"\0" * 4096)
+                images[name] = image
+            steps = flash.build_plan(images, "a", other_slot=True, slotted={"boot"})
+            self.assertEqual(
+                [s.args[:2] for s in steps],
+                [
+                    ["flash", "boot_a"],
+                    ["flash", "boot_b"],
+                    ["set_active", "b"],
+                    ["delete-logical-partition", "product_a"],
+                    ["delete-logical-partition", "product_b"],
+                    ["create-logical-partition", "product_b"],
+                    ["resize-logical-partition", "product_b"],
+                    ["flash", "product_b"],
+                ],
+            )
+            self.assertEqual(steps[-3].args[-1], "0")
+
+    def test_sparse_image_resizes_to_expanded_size(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "product.img"
+            image.write_bytes(
+                struct.pack("<I4H4I", 0xED26FF3A, 1, 0, 28, 12, 4096, 1024, 1, 0)
+                + struct.pack("<HHII", 0xCAC3, 0, 1024, 12)
+            )
+            steps = flash.build_plan({"product": image}, "a", rebuild_logical=True)
+            self.assertEqual(
+                steps[-2].args, ["resize-logical-partition", "product_a", "4194304"]
+            )
+            self.assertEqual(steps[-1].image_bytes, 40)
+
+    def test_sparse_progress_requires_a_successful_write(self):
+        updates = []
+        size = 6 * 1024**3
+        step = flash.Step("刷入 product", [], image_bytes=size)
+        parse = flash._sparse_progress(
+            step, 1024, size + 1024, lambda count, *_: updates.append(count)
+        )
+        parse("Sending sparse 'product_a' 1/3 (500 KB) OKAY [0.5s]")
+        self.assertEqual(updates, [])
+        parse("Writing 'product_a' OKAY [0.5s]")
+        parse("Sending sparse 'product_a' 2/3 (500 KB) OKAY [0.5s]")
+        parse("Writing 'product_a' FAILED (remote: 'No such file or directory')")
+        self.assertEqual(updates, [1024 + size // 3])
+
+    def test_rebuild_frees_unused_oplus_placeholders(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            images = {}
+            for name in ("boot", "product", "my_manifest"):
+                path = Path(tmp) / f"{name}.img"
+                path.write_bytes(b"\0" * 4096)
+                images[name] = path
+            steps = flash.build_plan(
+                images,
+                "a",
+                rebuild_logical=True,
+                device_logical={
+                    "my_bigball_a",
+                    "my_bigball_b",
+                    "my_manifest_a",
+                    "my_manifest_b",
+                },
+            )
+            args = [step.args for step in steps]
+            deletes = [arg[1] for arg in args if arg[0] == "delete-logical-partition"]
+            self.assertIn("my_bigball_a", deletes)
+            self.assertIn("my_bigball_b", deletes)
+            self.assertEqual(deletes.count("my_manifest_a"), 1)
+            self.assertEqual(deletes.count("my_manifest_b"), 1)
+            first_create = next(
+                i for i, arg in enumerate(args) if arg[0] == "create-logical-partition"
+            )
+            self.assertTrue(
+                all(arg[0] != "delete-logical-partition" for arg in args[first_create:])
+            )
+
+    def test_flash_failure_does_not_continue_or_reboot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "product.img").touch()
+            (folder / "modem.img").touch()
+            connected = device.Device("test", "fastboot", "fastbootd")
+            with (
+                patch.object(flash.dev, "fastboot_devices", return_value=[connected]),
+                patch.object(
+                    flash.dev,
+                    "fastboot_getvars",
+                    return_value={"partition-size:product_a": "0x1000"},
+                ),
+                patch.object(flash, "to_fastbootd", return_value="test"),
+                patch.object(
+                    flash,
+                    "getvar",
+                    side_effect=lambda _, key: {
+                        "current-slot": "a",
+                        "snapshot-update-status": "none",
+                    }.get(key, ""),
+                ),
+                patch.object(flash.tools, "fastboot", return_value="mock-fastboot"),
+                patch.object(
+                    flash, "run", side_effect=BoxError("Not enough space")
+                ) as run,
+                patch.object(flash, "to_bootloader") as bootloader,
+                self.assertRaisesRegex(BoxError, "Not enough space"),
+            ):
+                flash.flash_folder(folder, log=lambda _: None)
+            bootloader.assert_not_called()
+            run.assert_called_once()
 
 
 if __name__ == "__main__":

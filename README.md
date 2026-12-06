@@ -12,7 +12,7 @@ OPlus（OPPO / 一加 / realme）设备刷机与玩机工具箱，Python + PySid
 | 动效 + 刷机 / 解包进度条 + 彩色日志（成功绿 / 失败红） | 可用 |
 | 完成提示：右下角浮层 + 系统通知（窗口在后台时）；日志可复制/清空；窗口大小与日志高度记忆 | 可用 |
 | 主页：设备信息、设备选择、快捷重启/工具、投屏 | 可用 |
-| OPlus 刷机：可选分区、payload 解包 | 可用（FastbootD 刷全部，modem/频段最后回 Bootloader；普通 / 重建逻辑分区 / 清数据 / AB 通刷 / ARB 提醒） |
+| OPlus 刷机：可选分区、payload 解包 | 可用（FastbootD 刷普通分区，modem 最后回 Bootloader；普通 / 强力线刷 / AB 通刷 / 可选清数据 / ARB 提醒） |
 | ARB 熔断检测：当前设备 / 固件镜像 / 两者对比 | 可用（设备侧需要 Root） |
 | Root 修补：KernelSU（自动）、ReSukiSU（自备 .ko），刷完可一键装管理器 APK | 可用，走官方 `ksud boot-patch` |
 | 应用管理：默认只列桌面应用，底层包/overlay 过滤，冻结、卸载、清数据、提 APK、装 APK | 可用 |
@@ -73,6 +73,7 @@ sudo udevadm control --reload && sudo udevadm trigger
   [koaaN/arbextract](https://github.com/koaaN/arbextract)。联发科（天玑）设备没有这个机制。
 - 功能范围只做上面列表里的 8 项：不做 EDL/9008、Super 修复、ROM 下载、模块专区、降级助手、Root 隐藏、数据备份。
 - 只支持 payload.bin / OTA zip 里的镜像；OPPO 官方 `.ofp` / `.ops` 包暂不支持（可用 `oppo_decrypt` 先解）。
+- 强力线刷和 AB 通刷会删除两槽中所选镜像对应的逻辑分区，并清理本次不刷入的 `my_*` 占位分区，再分别在 A 槽或另一槽重建；类原生 ROM 需要这一步才能腾出 `super` 空间。确认提示后才执行。
 - EDL（9008）刷写、Super 修复暂不包含；Linux 可用 `qdl` / `bkerler/edl`，macOS 建议虚拟机或 Windows 主机。
 - macOS 上 `scrcpy` 需要通过 Homebrew 安装；MTP 需要 Android File Transfer，建议直接用 ADB 模式。
 

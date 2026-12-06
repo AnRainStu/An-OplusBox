@@ -54,9 +54,9 @@ class FlashPage(Page):
 
         self.slot = QComboBox()
         self.slot.addItems(["自动（当前槽位）", "a", "b"])
-        self.rebuild = QCheckBox("重建逻辑分区（强力线刷，会先删除再创建）")
+        self.rebuild = QCheckBox("强力线刷（重建两槽所选逻辑分区，刷入 A 槽）")
         self.wipe = QCheckBox("清除数据（userdata / metadata）")
-        self.ab_flash = QCheckBox("AB 通刷（刷到另一槽位并切到该槽位）")
+        self.ab_flash = QCheckBox("AB 通刷（物理分区刷双槽，逻辑分区重建到另一槽）")
         self.reboot = QCheckBox("刷完自动重启")
         self.reboot.setChecked(True)
         slot_row = QHBoxLayout()
@@ -106,9 +106,17 @@ class FlashPage(Page):
 
         self.folder.textChanged.connect(self._scan)
         self.images.itemChanged.connect(lambda _item: self._update_selection_label())
-        self.ab_flash.toggled.connect(lambda checked: self.slot.setEnabled(not checked))
+        self.ab_flash.toggled.connect(self._update_flash_mode)
+        self.rebuild.toggled.connect(self._update_flash_mode)
         self._arb_last = None
         bus.theme_changed.connect(self._render_arb)
+
+    def _update_flash_mode(self):
+        self.slot.setEnabled(
+            not (self.rebuild.isChecked() or self.ab_flash.isChecked())
+        )
+        self.rebuild.setEnabled(not self.ab_flash.isChecked())
+        self.ab_flash.setEnabled(not self.rebuild.isChecked())
 
     def _images_box(self):
         layout = QVBoxLayout()
@@ -329,37 +337,59 @@ class FlashPage(Page):
     def _run_flash(self, folder: Path):
         slot = self.slot.currentText() if self.slot.currentIndex() > 0 else "auto"
         other_slot = self.ab_flash.isChecked()
+        rebuild = self.rebuild.isChecked()
+        wipe = self.wipe.isChecked()
+        reboot = self.reboot.isChecked()
         selected = self._selected_images()
         if not selected:
             self.start.setEnabled(True)
             self.status.setText("先勾选要刷的分区。")
             return
+        if rebuild or other_slot:
+            target = "另一槽" if other_slot else "A 槽"
+            mode = "AB 通刷" if other_slot else "强力线刷"
+            answer = QMessageBox.warning(
+                self,
+                mode,
+                f"{mode}会删除 A、B 两槽中所选镜像对应的逻辑分区，只在{target}重建并刷入。"
+                "设备上残留、本次不刷入的 my_* 分区（一加原生占位）也会一起删除，"
+                "否则 super 可能没有空间给类原生 ROM。"
+                "另一份系统可能无法启动；中途失败时不会自动重启。\n\n"
+                "请确认机型、刷机包和所选分区均正确。继续吗？",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                self.start.setEnabled(True)
+                self.status.setText("已取消刷写。")
+                return
         self.start.setEnabled(False)
         self.status.setText("刷写中…")
+        bus.flash_progress.emit(0, 0, "准备 FastbootD 刷写")
 
         def work(log):
             flash.flash_folder(
                 folder,
                 slot_mode=slot,
-                wipe_data=self.wipe.isChecked(),
-                rebuild_logical=self.rebuild.isChecked(),
+                wipe_data=wipe,
+                rebuild_logical=rebuild,
                 other_slot=other_slot,
-                reboot_after=self.reboot.isChecked(),
+                reboot_after=reboot,
                 only=selected,
                 log=log,
-                progress=lambda i, t, label: bus.progress.emit(i, t, label),
+                progress=bus.flash_progress.emit,
             )
 
         def done(_):
             self.start.setEnabled(True)
             self.status.setText("刷写完成。")
-            bus.progress_done.emit()
-            bus.toast.emit("刷写完成，设备正在重启", "ok")
+            bus.flash_progress_done.emit(True)
+            bus.toast.emit("刷写完成，设备正在重启" if reboot else "刷写完成", "ok")
 
         def failed(message):
             self.start.setEnabled(True)
             self.status.setText(f"失败：{message}")
-            bus.progress_done.emit()
+            bus.flash_progress_done.emit(False)
             bus.toast.emit(f"刷写失败：{message}", "bad")
 
         run_bg(work, on_ok=done, on_fail=failed)

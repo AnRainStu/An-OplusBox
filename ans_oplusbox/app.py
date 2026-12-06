@@ -20,13 +20,13 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMessageBox,
-    QProgressBar,
     QVBoxLayout,
     QWidget,
 )
 
 from . import APP_NAME, __version__
 from .core import config
+from .core.files import human_size
 from .core.notify import notify
 from .ui.about import AboutPage
 from .ui.apps import AppsPage
@@ -38,6 +38,7 @@ from .ui.root import RootPage
 from .ui.theme import (
     ANIMATIONS_ENABLED,
     AnimatedStack,
+    FlashProgressBar,
     GlassCard,
     GlassNav,
     GlassRoot,
@@ -156,7 +157,7 @@ class MainWindow(QMainWindow):
 
         self.log = LogView()
         self.log.setMinimumHeight(0)
-        self.progress = QProgressBar()
+        self.progress = FlashProgressBar()
         self.progress.setFixedHeight(16)
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
@@ -166,10 +167,9 @@ class MainWindow(QMainWindow):
         self.progress_label.setObjectName("pageSubtitle")
         self.progress_label.setVisible(False)
 
-        progress_row = QHBoxLayout()
-        progress_row.setSpacing(10)
-        progress_row.addWidget(self.progress, 1)
-        progress_row.addWidget(self.progress_label)
+        self._progress_timer = QTimer(self)
+        self._progress_timer.setSingleShot(True)
+        self._progress_timer.timeout.connect(self._hide_progress)
 
         log_header = QHBoxLayout()
         log_title = QLabel("日志")
@@ -186,7 +186,8 @@ class MainWindow(QMainWindow):
         log_layout.setContentsMargins(0, 0, 0, 0)
         log_layout.setSpacing(6)
         log_layout.addLayout(log_header)
-        log_layout.addLayout(progress_row)
+        log_layout.addWidget(self.progress_label)
+        log_layout.addWidget(self.progress)
         log_layout.addWidget(self.log, 1)
 
         side_content = QVBoxLayout()
@@ -225,7 +226,9 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("扫描设备…")
         state.changed.connect(self._update_status)
         bus.progress.connect(self._on_progress)
-        bus.progress_done.connect(self._hide_progress)
+        bus.progress_done.connect(self._hide_regular_progress)
+        bus.flash_progress.connect(self._on_flash_progress)
+        bus.flash_progress_done.connect(self._on_flash_progress_done)
         bus.toast.connect(self._show_toast)
         self.toast = Toast(self.centralWidget())
         start_polling(self)
@@ -370,6 +373,9 @@ class MainWindow(QMainWindow):
         event.accept()
 
     def _on_progress(self, current: int, total: int, label: str):
+        if self.progress.flashing:
+            return
+        self._progress_timer.stop()
         self.progress.setVisible(True)
         self.progress_label.setVisible(True)
         text = label if len(label) <= 30 else label[:29] + "…"
@@ -380,11 +386,42 @@ class MainWindow(QMainWindow):
         self.progress.setRange(0, total)
         self.progress.setValue(current)
         if current >= total:
-            QTimer.singleShot(1500, self._hide_progress)
+            self._progress_timer.start(1500)
+
+    def _on_flash_progress(self, current: int, total: int, label: str):
+        self._progress_timer.stop()
+        if not self.progress.flashing or total <= 0:
+            self.progress.set_flashing(False)
+            self.progress.setRange(0, 10000)
+            self.progress.setValue(0)
+            self.progress.set_flashing(True)
+        details = ""
+        if total > 0:
+            value = min(10000, current * 10000 // total)
+            self.progress.setValue(value)
+            details = f"  ·  {value // 10 / 10:.1f}%  ·  {human_size(current)} / {human_size(total)}"
+        text = label if len(label) <= 36 else label[:35] + "…"
+        self.progress_label.setText(text + details)
+        self.progress_label.setToolTip(label)
+        self.progress_label.show()
+        self.progress.show()
+
+    def _on_flash_progress_done(self, success: bool):
+        if success:
+            self._progress_timer.start(700)
+        else:
+            self._hide_progress()
+
+    def _hide_regular_progress(self):
+        if not self.progress.flashing:
+            self._hide_progress()
 
     def _hide_progress(self):
+        self._progress_timer.stop()
         self.progress.setVisible(False)
         self.progress_label.setVisible(False)
+        self.progress_label.setToolTip("")
+        self.progress.set_flashing(False)
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
 

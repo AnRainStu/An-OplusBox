@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLayout,
     QListWidget,
+    QProgressBar,
     QPushButton,
     QSplitter,
     QSplitterHandle,
@@ -52,6 +53,95 @@ ANIMATIONS_ENABLED = os.environ.get("AN_OPLUSBOX_NO_ANIMATION", "").lower() not 
 }
 
 ACCENT = "#0a84ff"
+
+
+class FlashProgressBar(QProgressBar):
+    def __init__(self):
+        super().__init__()
+        self.flashing = False
+        self._shown_value = 0.0
+        self._fill = QVariantAnimation(self)
+        self._fill.setDuration(220)
+        self._fill.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._fill.valueChanged.connect(self._draw_value)
+        self._sheen = QVariantAnimation(self)
+        self._sheen.setDuration(1600)
+        self._sheen.setLoopCount(-1)
+        self._sheen.setStartValue(0.0)
+        self._sheen.setEndValue(1.0)
+        self._sheen.valueChanged.connect(lambda _: self.update())
+        self.valueChanged.connect(self._animate_value)
+
+    def set_flashing(self, flashing: bool):
+        self.flashing = flashing
+        if not flashing:
+            self._fill.stop()
+            self._sheen.stop()
+            self._shown_value = 0.0
+        elif self.isVisible() and ANIMATIONS_ENABLED:
+            self._sheen.start()
+        self.update()
+
+    def _draw_value(self, value: float):
+        self._shown_value = value
+        self.update()
+
+    def _animate_value(self, value: int):
+        if not self.flashing:
+            return
+        target = value / self.maximum()
+        if not ANIMATIONS_ENABLED:
+            self._draw_value(target)
+            return
+        self._fill.stop()
+        self._fill.setStartValue(self._shown_value)
+        self._fill.setEndValue(target)
+        self._fill.start()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.flashing and ANIMATIONS_ENABLED:
+            self._sheen.start()
+
+    def hideEvent(self, event):
+        self._sheen.stop()
+        super().hideEvent(event)
+
+    def paintEvent(self, event):
+        if not self.flashing:
+            super().paintEvent(event)
+            return
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        radius = rect.height() / 2
+        dark = is_dark()
+        with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QColor("#4a3d61" if dark else "#d8c9ef"))
+            painter.setBrush(QColor("#251e36" if dark else "#f1eaf9"))
+            painter.drawRoundedRect(rect, radius, radius)
+            track = QPainterPath()
+            track.addRoundedRect(rect, radius, radius)
+            painter.setClipPath(track)
+            painter.setPen(Qt.PenStyle.NoPen)
+            fill = QRectF(rect)
+            fill.setWidth(rect.width() * self._shown_value)
+            gradient = QLinearGradient(rect.topLeft(), rect.topRight())
+            gradient.setColorAt(0.0, QColor("#7442d6"))
+            gradient.setColorAt(1.0, QColor("#b37cf6"))
+            painter.setBrush(gradient)
+            painter.drawRoundedRect(fill, radius, radius)
+            if ANIMATIONS_ENABLED:
+                glow = QColor(210, 154, 255, 140)
+                clear = QColor(210, 154, 255, 0)
+                span = max(rect.width() * 0.22, 30)
+                phase = self._sheen.currentValue() or 0.0
+                x = rect.left() - span + (rect.width() + span) * phase
+                beam = QLinearGradient(x, 0, x + span, 0)
+                beam.setColorAt(0.0, clear)
+                beam.setColorAt(0.65, glow)
+                beam.setColorAt(1.0, clear)
+                painter.fillRect(rect, beam)
+
 
 LIGHT = {
     "dark": "0",
