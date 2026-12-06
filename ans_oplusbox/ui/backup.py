@@ -12,10 +12,12 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QVBoxLayout,
 )
 
 from ..core import apps, backup, config
+from ..core.proc import BoxError
 from .base import Page, bus, button, group, muted, run_bg, state
 
 VIEWS = [
@@ -27,7 +29,7 @@ VIEWS = [
 
 class BackupPage(Page):
     title = "数据备份"
-    subtitle = "Beta：按应用备份 APK 与 /data 数据，需要 Root；目前只备份，不提供还原。"
+    subtitle = "Beta：按应用备份或还原 APK 与 /data 数据，需要 Root。"
 
     def __init__(self):
         super().__init__()
@@ -69,15 +71,17 @@ class BackupPage(Page):
         self.body.addWidget(group("保存到", out))
 
         self.start = button("开始备份", self._start, accent=True)
+        self.restore_btn = button("从备份还原…", self._restore)
         self.status = muted("连接设备后读取列表。")
         controls = QHBoxLayout()
         controls.addWidget(self.start)
+        controls.addWidget(self.restore_btn)
         controls.addWidget(self.status, 1)
         self.body.addLayout(controls)
         self.body.addWidget(
             muted(
-                "备份内容是隐私数据，请妥善保管。仅备份，不提供还原；"
-                "应用数据需要 Root，首次备份时手机上会弹出 su 授权。"
+                "备份内容是隐私数据，请妥善保管。还原会覆盖应用现有数据并强制停止应用，"
+                "建议先备份当前状态；首次使用需要 Root，手机上会弹出 su 授权。"
             )
         )
         self.body.addStretch(1)
@@ -231,5 +235,62 @@ class BackupPage(Page):
             bus.progress_done.emit()
             self.status.setText(f"失败：{message}")
             bus.toast.emit(f"备份失败：{message}", "bad")
+
+        run_bg(work, on_ok=done, on_fail=failed)
+
+    def _restore(self):
+        device = state.current_adb()
+        if not device:
+            self.status.setText("先连接设备。")
+            return
+        folder = QFileDialog.getExistingDirectory(
+            self, "选择备份目录", self.outdir.text() or str(Path.home())
+        )
+        if not folder:
+            return
+        try:
+            manifest = backup.list_backup(Path(folder))
+        except BoxError as exc:
+            self.status.setText(f"无法读取备份：{exc}")
+            return
+        packages = [entry["package"] for entry in manifest["apps"]]
+        preview = "、".join(packages[:4]) + ("…" if len(packages) > 4 else "")
+        answer = QMessageBox.warning(
+            self,
+            "还原备份",
+            f"将把 {len(packages)} 个应用的数据写回设备：{preview}\n\n"
+            "会覆盖这些应用当前的数据并强制停止它们；建议先备份当前数据。\n继续吗？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            self.status.setText("已取消还原。")
+            return
+        self.start.setEnabled(False)
+        self.restore_btn.setEnabled(False)
+        self.status.setText("还原中…")
+        bus.progress.emit(0, 0, "检查 Root…")
+
+        def work(log):
+            return backup.restore(
+                device.serial,
+                Path(folder),
+                log=log,
+                progress=lambda i, t, label: bus.progress.emit(i, t, label),
+            )
+
+        def done(restored: list[str]):
+            self.start.setEnabled(True)
+            self.restore_btn.setEnabled(True)
+            bus.progress_done.emit()
+            self.status.setText(f"还原完成：{len(restored)} 个应用，重启后生效。")
+            bus.toast.emit(f"还原完成：{len(restored)} 个应用", "ok")
+
+        def failed(message: str):
+            self.start.setEnabled(True)
+            self.restore_btn.setEnabled(True)
+            bus.progress_done.emit()
+            self.status.setText(f"失败：{message}")
+            bus.toast.emit(f"还原失败：{message}", "bad")
 
         run_bg(work, on_ok=done, on_fail=failed)

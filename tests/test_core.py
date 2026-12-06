@@ -387,7 +387,7 @@ class BackupTest(unittest.TestCase):
             manifest = json.loads((folder / "manifest.json").read_text())
             self.assertTrue(folder.name.startswith("OPlusBox-PKX110-"))
             self.assertTrue(manifest["beta"])
-            self.assertEqual(manifest["restore"], "not-supported")
+            self.assertEqual(manifest["restore"], "supported")
             self.assertEqual(manifest["apps"][0]["archives"], {"data": "data.tar.gz"})
             self.assertTrue((folder / "apps" / "pkg" / "data.tar.gz").is_file())
             self.assertEqual(progress[-1], (1, 1))
@@ -400,6 +400,61 @@ class BackupTest(unittest.TestCase):
             self.assertRaises(BoxError),
         ):
             backup.backup("t", ["pkg"], Path("/tmp"))
+
+    def test_restore_writes_archives_and_skips_missing_apps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            appdir = folder / "apps" / "pkg"
+            (appdir / "apk").mkdir(parents=True)
+            (appdir / "apk" / "pkg.apk").write_bytes(b"apk")
+            (appdir / "data.tar.gz").write_bytes(b"archive")
+            (folder / "manifest.json").write_text(
+                json.dumps(
+                    {
+                        "format": 1,
+                        "restore": "supported",
+                        "apps": [
+                            {
+                                "package": "pkg",
+                                "archives": {"data": "data.tar.gz"},
+                            },
+                            {"package": "gone", "archives": {}},
+                        ],
+                    }
+                )
+            )
+            streams = []
+            with (
+                patch.object(backup, "root_available", return_value=True),
+                patch.object(backup, "_install_apks", return_value=True),
+                patch.object(
+                    backup.apps,
+                    "apk_paths",
+                    side_effect=lambda _serial, package: (
+                        ["/data/app/pkg/base.apk"] if package == "pkg" else []
+                    ),
+                ),
+                patch.object(
+                    backup,
+                    "_restore_stream",
+                    side_effect=lambda _s, archive, remote, _log: streams.append(
+                        (archive.name, remote)
+                    ),
+                ),
+                patch.object(backup, "_su", return_value="") as su,
+                patch.object(backup.dev, "adb", return_value=""),
+            ):
+                restored = backup.restore("t", folder, log=lambda _: None)
+
+            self.assertEqual(restored, ["pkg"])
+            self.assertEqual(streams, [("data.tar.gz", "/data/data/pkg")])
+            self.assertTrue(
+                any("restorecon" in call.args[1] for call in su.call_args_list)
+            )
+
+    def test_list_backup_rejects_plain_folders(self):
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(BoxError):
+            backup.list_backup(Path(tmp))
 
 
 class LogClassifyTest(unittest.TestCase):

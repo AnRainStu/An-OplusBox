@@ -137,6 +137,9 @@ def backup(
                     entry["warnings"].append(f"{key}：{error.splitlines()[-1]}")
                     log(f"  ⚠ {key} 已保存，部分文件读取失败：{error.splitlines()[-1]}")
         entries.append(entry)
+        entry["bytes"] = sum(
+            item.stat().st_size for item in appdir.rglob("*") if item.is_file()
+        )
         if progress:
             progress(index, len(packages), label)
 
@@ -144,9 +147,10 @@ def backup(
         "format": 1,
         "tool": "An's OPlusBox",
         "beta": True,
-        "restore": "not-supported",
+        "restore": "supported",
         "created": time.strftime("%Y-%m-%d %H:%M:%S"),
         "device": info,
+        "total_bytes": sum(entry.get("bytes", 0) for entry in entries),
         "apps": entries,
     }
     (folder / "manifest.json").write_text(
@@ -154,3 +158,102 @@ def backup(
     )
     log(f"✓ 备份完成：{folder}")
     return folder
+
+
+def list_backup(folder: Path) -> dict:
+    """读取并校验备份目录的 manifest.json。"""
+    folder = Path(folder).expanduser()
+    path = folder / "manifest.json"
+    if not path.is_file():
+        raise BoxError("所选目录不是本工具的备份（缺少 manifest.json）")
+    try:
+        manifest = json.loads(path.read_text())
+    except ValueError as exc:
+        raise BoxError("manifest.json 损坏，无法读取") from exc
+    if manifest.get("format") != 1 or not manifest.get("apps"):
+        raise BoxError("备份清单格式不支持或没有应用")
+    return manifest
+
+
+def _install_apks(serial: str, package: str, appdir: Path, log=print) -> bool:
+    apks = sorted((appdir / "apk").rglob("*.apk"))
+    if not apks:
+        return False
+    if len(apks) == 1:
+        dev.adb("install", "-r", str(apks[0]), serial=serial, log=log)
+    else:
+        dev.adb(
+            "install-multiple",
+            "-r",
+            *[str(apk) for apk in apks],
+            serial=serial,
+            log=log,
+        )
+    return True
+
+
+def _restore_stream(serial: str, archive: Path, remote: str, log=print) -> None:
+    command = f"mkdir -p '{remote}' && tar -xzf - -C '{remote}'"
+    cmd = [tools.adb(), "-s", serial, "exec-in", "su", "-c", command]
+    log(f"  $ {command}")
+    try:
+        with (
+            archive.open("rb") as src,
+            subprocess.Popen(
+                cmd, stdin=src, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+            ) as proc,
+        ):
+            try:
+                _, err = proc.communicate(timeout=3600)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+                raise BoxError("还原超时（超过 1 小时）") from None
+    except FileNotFoundError as exc:
+        raise BoxError(f"找不到 adb：{exc}") from exc
+    detail = (err or b"").decode("utf-8", "replace").strip()
+    if proc.returncode != 0:
+        last = detail.splitlines()[-1] if detail else f"退出码 {proc.returncode}"
+        raise BoxError(f"解压到 {remote} 失败：{last}")
+
+
+def restore(serial: str, folder: Path, log=print, progress=None) -> list[str]:
+    """把备份目录里的应用数据写回设备；只还原备份清单里的应用。"""
+    folder = Path(folder).expanduser()
+    manifest = list_backup(folder)
+    if not root_available(serial):
+        raise BoxError("需要 Root：请在手机上允许 su 请求后再还原")
+
+    entries = manifest["apps"]
+    restored: list[str] = []
+    for index, entry in enumerate(entries, 1):
+        package = entry["package"]
+        label = f"还原 {package}"
+        log(f"▶ [{index}/{len(entries)}] {label}")
+        if progress:
+            progress(index - 1, len(entries), label)
+        appdir = folder / "apps" / package
+        _install_apks(serial, package, appdir, log)
+        if not apps.apk_paths(serial, package):
+            log(f"  ✗ 设备上没有 {package}，跳过")
+            continue
+        dev.adb("shell", "am", "force-stop", package, serial=serial, quiet=True)
+        touched = False
+        for key, template in DATA_SETS:
+            if key not in entry.get("archives", {}):
+                continue
+            archive = appdir / f"{key}.tar.gz"
+            if not archive.is_file():
+                log(f"  ⚠ 缺少 {key}.tar.gz，跳过")
+                continue
+            remote = template.format(pkg=package)
+            _restore_stream(serial, archive, remote, log)
+            _su(serial, f"restorecon -RF '{remote}' 2>/dev/null || true")
+            touched = True
+            log(f"  ✓ {key}")
+        if touched:
+            restored.append(package)
+        if progress:
+            progress(index, len(entries), label)
+    log(f"✓ 还原完成：{len(restored)} 个应用（重启后生效）")
+    return restored
