@@ -35,9 +35,15 @@ def data_dir() -> Path:
 BIN_DIR = data_dir() / "bin"
 LOG_DIR = data_dir() / "logs"
 KO_DIR = data_dir() / "ko"
+TMP_DIR = data_dir() / "tmp"
 
-for _d in (BIN_DIR, LOG_DIR, KO_DIR):
+for _d in (BIN_DIR, LOG_DIR, KO_DIR, TMP_DIR):
     _d.mkdir(parents=True, exist_ok=True)
+
+# fastboot 改 AVB footer 时会在临时目录重写镜像；/tmp 满或太小会让它报
+# "Failed writing to modified <partition>"，所以默认放到数据目录所在磁盘。
+for _key in ("TMPDIR", "TEMP", "TMP"):
+    os.environ.setdefault(_key, str(TMP_DIR))
 
 
 def which(name: str) -> str | None:
