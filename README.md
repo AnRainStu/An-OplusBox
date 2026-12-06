@@ -18,7 +18,7 @@ OPlus（OPPO / 一加 / realme）设备刷机与玩机工具箱，Python + PySid
 | 应用管理：默认只列桌面应用，底层包/overlay 过滤，冻结、卸载、清数据、提 APK、装 APK | 可用 |
 | 文件管理：本地 + 设备双栏（ADB）、MTP 已挂载卷浏览 | 可用 |
 | 解包镜像：boot / init_boot / vendor_boot / payload / OTA，可只解指定分区 | 可用 |
-| 数据备份 | 未开发 |
+| 数据备份 | Beta：按应用备份 APK 与 `/data` 数据，需要 Root；只备份，不提供还原 |
 
 ## 运行
 

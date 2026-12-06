@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import json
 import lzma
 import struct
 import sys
@@ -14,7 +15,17 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ans_oplusbox.core import apps, arb, bootimg, device, flash, logs, payload, tools
+from ans_oplusbox.core import (
+    apps,
+    arb,
+    backup,
+    bootimg,
+    device,
+    flash,
+    logs,
+    payload,
+    tools,
+)
 from ans_oplusbox.core.files import _parse_ls_line
 from ans_oplusbox.core.proc import BoxError, format_command
 
@@ -334,6 +345,61 @@ class LsParseTest(unittest.TestCase):
         self.assertEqual(link.name, "/sdcard")
 
         self.assertIsNone(_parse_ls_line("total 42"))
+
+
+class BackupTest(unittest.TestCase):
+    def test_backup_writes_manifest_and_progress(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            progress = []
+
+            def fake_stream(_serial, _remote, target, _log):
+                target.write_bytes(b"x" * 16)
+                return ""
+
+            with (
+                patch.object(backup, "root_available", return_value=True),
+                patch.object(
+                    backup,
+                    "_device_info",
+                    return_value={"serial": "t", "model": "PKX110", "android": "17"},
+                ),
+                patch.object(
+                    backup,
+                    "package_info",
+                    return_value={"version_name": "1.0", "version_code": 1},
+                ),
+                patch.object(backup.apps, "extract_apk", return_value=Path(tmp)),
+                patch.object(
+                    backup,
+                    "_exists",
+                    side_effect=lambda _, path: path.endswith("/data/data/pkg"),
+                ),
+                patch.object(backup, "_stream", side_effect=fake_stream),
+            ):
+                folder = backup.backup(
+                    "t",
+                    ["pkg"],
+                    Path(tmp),
+                    log=lambda _: None,
+                    progress=lambda i, t, _label: progress.append((i, t)),
+                )
+
+            manifest = json.loads((folder / "manifest.json").read_text())
+            self.assertTrue(folder.name.startswith("OPlusBox-PKX110-"))
+            self.assertTrue(manifest["beta"])
+            self.assertEqual(manifest["restore"], "not-supported")
+            self.assertEqual(manifest["apps"][0]["archives"], {"data": "data.tar.gz"})
+            self.assertTrue((folder / "apps" / "pkg" / "data.tar.gz").is_file())
+            self.assertEqual(progress[-1], (1, 1))
+
+    def test_backup_needs_selection_and_root(self):
+        with self.assertRaises(BoxError):
+            backup.backup("t", [], Path("/tmp"))
+        with (
+            patch.object(backup, "root_available", return_value=False),
+            self.assertRaises(BoxError),
+        ):
+            backup.backup("t", ["pkg"], Path("/tmp"))
 
 
 class LogClassifyTest(unittest.TestCase):

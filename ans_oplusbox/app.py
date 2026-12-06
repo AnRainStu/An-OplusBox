@@ -30,6 +30,7 @@ from .core.files import human_size
 from .core.notify import notify
 from .ui.about import AboutPage
 from .ui.apps import AppsPage
+from .ui.backup import BackupPage
 from .ui.base import LogView, bus, busy, button, start_polling, state
 from .ui.files import FilesPage
 from .ui.flash import FlashPage
@@ -55,6 +56,7 @@ PAGES = [
     ("Root 修补", RootPage),
     ("应用管理", AppsPage),
     ("文件管理", FilesPage),
+    ("数据备份", BackupPage),
     ("解包镜像", UnpackPage),
     ("关于", AboutPage),
 ]
