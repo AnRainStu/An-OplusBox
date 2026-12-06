@@ -14,7 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ans_oplusbox.core import apps, arb, bootimg, device, flash, payload
+from ans_oplusbox.core import apps, arb, bootimg, device, flash, payload, tools
 from ans_oplusbox.core.files import _parse_ls_line
 from ans_oplusbox.core.proc import BoxError, format_command
 
@@ -334,6 +334,27 @@ class LsParseTest(unittest.TestCase):
         self.assertEqual(link.name, "/sdcard")
 
         self.assertIsNone(_parse_ls_line("total 42"))
+
+
+class PlatformToolsTest(unittest.TestCase):
+    def test_windows_assets_and_ksud_tag(self):
+        with (
+            patch.object(tools.sys, "platform", "win32"),
+            patch.object(tools.platform, "machine", return_value="AMD64"),
+        ):
+            self.assertTrue(
+                tools.platform_tools_url().endswith("platform-tools-latest-windows.zip")
+            )
+            self.assertEqual(tools._scrcpy_asset(), "win64")
+            self.assertEqual(tools.ksud_host_tag(), "x86_64-pc-windows-gnu")
+
+        with (
+            patch.object(tools.sys, "platform", "win32"),
+            patch.object(tools.platform, "machine", return_value="ARM64"),
+        ):
+            self.assertEqual(tools._scrcpy_asset(), "winarm64")
+            with self.assertRaises(RuntimeError):
+                tools.ksud_host_tag()
 
 
 class FlashPlanTest(unittest.TestCase):

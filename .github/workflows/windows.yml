@@ -1,0 +1,37 @@
+name: Build Windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install . pyinstaller
+      - name: Build
+        run: pyinstaller --noconfirm --windowed --name AnsOPlusBox packaging/windows_entry.py
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AnsOPlusBox-windows-x64
+          path: dist/AnsOPlusBox
+      - name: Zip for release
+        if: startsWith(github.ref, 'refs/tags/')
+        run: Compress-Archive -Path dist/AnsOPlusBox -DestinationPath dist/AnsOPlusBox.zip
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/AnsOPlusBox.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

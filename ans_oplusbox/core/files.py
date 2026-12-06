@@ -67,7 +67,9 @@ def remove(serial: str, path: str) -> None:
 
 
 def mtp_mounts() -> list[Path]:
-    """已挂载的 MTP 卷：Linux 走 gvfs，macOS 看 /Volumes。"""
+    """已挂载的 MTP 卷：Linux 走 gvfs，macOS 看 /Volumes，Windows 交给资源管理器。"""
+    if sys.platform == "win32":
+        return []
     roots: list[Path] = []
     if sys.platform != "darwin":
         run_dir = Path("/run/user") / str(os.getuid()) / "gvfs"
@@ -80,7 +82,9 @@ def mtp_mounts() -> list[Path]:
 
 
 def open_in_manager(path: Path) -> None:
-    if sys.platform == "darwin":
+    if sys.platform == "win32":
+        os.startfile(str(path))
+    elif sys.platform == "darwin":
         os.system(f'open "{path}"')
     else:
         os.system(f'xdg-open "{path}"')

@@ -1,6 +1,6 @@
 # An's OPlusBox
 
-OPlus（OPPO / 一加 / realme）设备刷机与玩机工具箱，Python + PySide6，支持 Linux 与 macOS。
+OPlus（OPPO / 一加 / realme）设备刷机与玩机工具箱，Python + PySide6，支持 Windows、Linux 与 macOS。
 
 灵感与功能参考 [紫罗兰工具箱 VioletToolBox](https://github.com/Smart-Paocai/VioletToolBox)（GPL-3.0，Windows），本项目独立实现，不包含其代码。
 
@@ -22,6 +22,8 @@ OPlus（OPPO / 一加 / realme）设备刷机与玩机工具箱，Python + PySid
 
 ## 运行
 
+Linux / macOS：
+
 ```bash
 cd AnsOPlusBox
 ./start.sh
@@ -33,12 +35,34 @@ cd AnsOPlusBox
 python3 -m venv .venv && .venv/bin/pip install -e . && .venv/bin/ans-oplusbox
 ```
 
+Windows（10 / 11，64 位）：
+
+```bat
+start.bat
+```
+
+双击或命令行运行均可，同样首次自动建 `.venv` 并安装依赖。手动方式：
+
+```bat
+py -3 -m venv .venv
+.venv\Scripts\python -m pip install -e .
+.venv\Scripts\python -m ans_oplusbox
+```
+
+Windows 需要 [Python 3.11+](https://www.python.org/downloads/)（安装时勾选 Add to PATH）；
+手机用 USB 连接后，若 adb 认不到设备，安装一加/OPPO 官方 USB 驱动或 Google USB Driver。
+Windows 的 MTP 卷不走文件路径，请在资源管理器里打开手机，或直接用应用内的 ADB 文件管理。
+
+想直接用打包好的 exe：推 `v*` 标签或手动运行 `Build Windows` 工作流，
+GitHub Actions 会在 Windows 上构建 `AnsOPlusBox` 并附到 Release（本机没有 Windows 环境，未在真机验证过打包产物）。
+
 依赖：`adb` / `fastboot` 缺失时自动下载 platform-tools；首次点「投屏」会自动装 scrcpy。
 
 scrcpy 自动安装的来源是官方发布包：
 
 - Linux x86_64：`scrcpy-linux-x86_64-*.tar.gz`
 - macOS Intel / Apple Silicon：`scrcpy-macos-x86_64-*.tar.gz` / `scrcpy-macos-aarch64-*.tar.gz`
+- Windows x86_64 / ARM64：`scrcpy-win64-*.zip` / `scrcpy-winarm64-*.zip`
 
 不需要 Homebrew。macOS 官方新版要求 macOS 11+；更老的 Intel 机器装不上时，`关于` 页会提示改用
 MacPorts（`sudo port install scrcpy`）或旧版本。Linux arm64 等没有官方包时，会通过系统包管理器
@@ -55,6 +79,7 @@ AN_OPLUSBOX_NO_ANIMATION=1 .venv/bin/ans-oplusbox
 退出：侧栏底部「退出」按钮，或 `Ctrl+Q`（macOS 为 `⌘Q`）；刷机/修补任务运行时退出会先确认。
 
 Root 修补需要网络：首次使用时下载 KernelSU 官方 `ksud`，修补过程全部在本机完成。
+Windows 版使用官方的 `ksud-x86_64-pc-windows-gnu.exe`，只支持 64 位 x86 Windows。
 KMI 默认从镜像里自动识别；识别失败时在「Root 修补」页手动选对应 `android14-6.1` 之类的 KMI。
 
 Linux 下 adb/fastboot 认不到手机，加一条 udev 规则（Arch/CachyOS 一般已带）：

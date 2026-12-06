@@ -18,7 +18,7 @@ class AboutPage(Page):
         super().__init__()
         text = QLabel(
             f"<h3>{APP_NAME} {__version__}</h3>"
-            "<p>面向 OPlus（OPPO / 一加 / realme）的刷机与玩机工具箱，运行于 Linux 与 macOS。</p>"
+            "<p>面向 OPlus（OPPO / 一加 / realme）的刷机与玩机工具箱，运行于 Windows、Linux 与 macOS。</p>"
             "<p>功能与交互参考 <a href='https://github.com/Smart-Paocai/VioletToolBox'>紫罗兰工具箱 VioletToolBox</a>"
             "（GPL-3.0 开源工具）。本项目为独立 Python 实现，不包含其代码。</p>"
             "<p>License: GPL-3.0-only</p>"

@@ -978,13 +978,35 @@ def _linux_system_dark() -> bool | None:
     return None
 
 
+def _windows_system_dark() -> bool | None:
+    """Windows 10/11：AppsUseLightTheme=0 表示深色。"""
+    try:
+        import winreg
+    except ImportError:
+        return None
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        ) as key:
+            value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+    except OSError:
+        return None
+    return not value
+
+
 def system_dark() -> bool | None:
     """系统是否深色，带 10 秒缓存，避免轮询频繁起子进程。"""
     global _probe_cache
     now = time.monotonic()
     if _probe_cache and now - _probe_cache[0] < 10:
         return _probe_cache[1]
-    value = _linux_system_dark() if os.name == "posix" else None
+    if os.name == "nt":
+        value = _windows_system_dark()
+    elif os.name == "posix":
+        value = _linux_system_dark()
+    else:
+        value = None
     _probe_cache = (now, value)
     return value
 

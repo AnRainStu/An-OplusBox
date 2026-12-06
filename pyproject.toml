@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ans-oplusbox"
-version = "0.7.0"
-description = "An's OPlusBox - OPlus 设备刷机与玩机工具箱 (macOS / Linux)"
+version = "0.8.0"
+description = "An's OPlusBox - OPlus 设备刷机与玩机工具箱 (Windows / macOS / Linux)"
 requires-python = ">=3.11"
 dependencies = ["PySide6-Essentials>=6.6"]
 license = { text = "GPL-3.0-only" }

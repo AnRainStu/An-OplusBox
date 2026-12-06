@@ -217,7 +217,8 @@ class MtpTab(QWidget):
         layout.addWidget(
             muted(
                 "这里列出系统已经挂载的 MTP / 外接卷。没有的话：Linux 用文件管理器挂载手机，"
-                "macOS 需要 Android File Transfer；或者直接用 ADB 模式。"
+                "macOS 需要 Android File Transfer，Windows 直接用资源管理器打开手机；"
+                "或者直接用 ADB 模式。"
             )
         )
         self.list = QListWidget()
