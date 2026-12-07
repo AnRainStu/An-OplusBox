@@ -167,30 +167,46 @@ class RootPage(Page):
         device = state.current_adb()
         if not device:
             self.status.setText("安装管理器需要手机开机并连接 ADB。")
+            bus.toast.emit("安装管理器需要手机开机并连接 ADB", "bad")
             return
         provider = self.provider.currentText()
         self.manager.setEnabled(False)
-        self.status.setText(f"准备 {provider} 管理器…")
-        bus.progress.emit(0, 0, f"安装 {provider} 管理器")
+        self.status.setText(f"下载 {provider} 管理器 APK…")
+        bus.progress.emit(0, 0, f"下载 {provider} 管理器 APK")
 
-        def work(log):
-            apk = tools.manager_apk(provider, log)
-            apps.install(device.serial, apk, log)
-            return apk.name
+        def downloaded(apk: Path):
+            self.status.setText(f"安装 {apk.name}…")
+            bus.progress.emit(0, 0, f"安装 {apk.name}")
 
-        def done(name):
-            self.manager.setEnabled(True)
-            self.status.setText(f"已安装管理器：{name}")
-            bus.progress_done.emit()
-            bus.toast.emit(f"已安装管理器：{name}", "ok")
+            def installed(_):
+                self.manager.setEnabled(True)
+                self.status.setText(f"已安装管理器：{apk.name}")
+                bus.progress_done.emit()
+                bus.toast.emit(f"已安装管理器：{apk.name}", "ok")
 
-        def failed(message):
+            def install_failed(message: str):
+                self.manager.setEnabled(True)
+                self.status.setText(f"失败：{message}")
+                bus.progress_done.emit()
+                bus.toast.emit(f"安装管理器失败：{message}", "bad")
+
+            run_bg(
+                lambda log: apps.install(device.serial, apk, log),
+                on_ok=installed,
+                on_fail=install_failed,
+            )
+
+        def download_failed(message: str):
             self.manager.setEnabled(True)
             self.status.setText(f"失败：{message}")
             bus.progress_done.emit()
-            bus.toast.emit(f"安装管理器失败：{message}", "bad")
+            bus.toast.emit(f"下载管理器失败：{message}", "bad")
 
-        run_bg(work, on_ok=done, on_fail=failed)
+        run_bg(
+            lambda log: tools.manager_apk(provider, log),
+            on_ok=downloaded,
+            on_fail=download_failed,
+        )
 
     def _flash(self):
         image = Path(self.result.text())

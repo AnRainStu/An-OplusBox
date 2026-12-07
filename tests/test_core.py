@@ -457,6 +457,59 @@ class BackupTest(unittest.TestCase):
             backup.list_backup(Path(tmp))
 
 
+class ManagerApkTest(unittest.TestCase):
+    def test_prefers_arm64_release_and_reuses_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            release = {
+                "tag_name": "v1",
+                "assets": [
+                    {"name": "app-universal-release.apk", "browser_download_url": "u"},
+                    {"name": "app-arm64-v8a-debug.apk", "browser_download_url": "d"},
+                    {"name": "app-arm64-v8a-release.apk", "browser_download_url": "a"},
+                    {"name": "app-x86_64-release.apk", "browser_download_url": "x"},
+                ],
+            }
+
+            def fake_download(_url, dest, _log):
+                dest.write_bytes(b"PK\x03\x04data")
+
+            with (
+                patch.object(tools, "BIN_DIR", Path(tmp)),
+                patch.object(tools, "github_latest", return_value=release),
+                patch.object(tools, "download", side_effect=fake_download) as download,
+            ):
+                first = tools.manager_apk("KernelSU", log=lambda _: None)
+                second = tools.manager_apk("KernelSU", log=lambda _: None)
+
+            self.assertEqual(first, second)
+            self.assertEqual(first.name, "KernelSU-v1.apk")
+            download.assert_called_once()
+            self.assertEqual(download.call_args.args[0], "a")
+
+    def test_rejects_non_apk_download(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            release = {
+                "tag_name": "v1",
+                "assets": [
+                    {"name": "app-arm64-release.apk", "browser_download_url": "u"}
+                ],
+            }
+
+            def fake_download(_url, dest, _log):
+                dest.write_bytes(b"<html>blocked</html>")
+
+            with (
+                patch.object(tools, "BIN_DIR", Path(tmp)),
+                patch.object(tools, "github_latest", return_value=release),
+                patch.object(tools, "download", side_effect=fake_download),
+                self.assertRaises(RuntimeError),
+            ):
+                tools.manager_apk("KernelSU", log=lambda _: None)
+
+    def test_resukisu_uses_its_release_repo(self):
+        self.assertEqual(tools.MANAGER_REPOS["ReSukiSU"], "cctv18/ReSukiSU_CI")
+
+
 class LogClassifyTest(unittest.TestCase):
     def test_super_probe_failure_is_a_warning(self):
         self.assertEqual(

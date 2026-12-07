@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import shutil
 import stat
 import subprocess
@@ -225,8 +226,16 @@ def ensure_scrcpy(log=print) -> str:
 
 MANAGER_REPOS = {
     "KernelSU": "tiann/KernelSU",
-    "ReSukiSU": "Baka-SU/BakaSU",
+    # ReSukiSU 的主仓库没有 release，管理器发布在官方 CI 仓库
+    "ReSukiSU": "cctv18/ReSukiSU_CI",
 }
+
+
+def _looks_like_apk(path: Path) -> bool:
+    if not path.is_file() or path.stat().st_size <= 4:
+        return False
+    with path.open("rb") as handle:
+        return handle.read(2) == b"PK"
 
 
 def manager_apk(provider: str, log=print) -> Path:
@@ -235,16 +244,28 @@ def manager_apk(provider: str, log=print) -> Path:
     if not repo:
         raise RuntimeError(f"没有 {provider} 的管理器来源")
     release = github_latest(repo)
-    tag = release.get("tag_name", "latest")
-    apks = [a for a in release.get("assets", []) if a["name"].lower().endswith(".apk")]
+    tag = re.sub(r"[^\w.-]+", "_", release.get("tag_name", "latest"))
+    apks = [
+        a
+        for a in release.get("assets", [])
+        if a["name"].lower().endswith(".apk") and "debug" not in a["name"].lower()
+    ]
     if not apks:
-        raise RuntimeError(f"{repo} 最新版本没有 APK 资产")
-    asset = next((a for a in apks if "arm64" in a["name"].lower()), apks[0])
+        raise RuntimeError(f"{repo} 最新版本没有可用的 APK 资产")
+    asset = (
+        next((a for a in apks if "arm64" in a["name"].lower()), None)
+        or next((a for a in apks if "universal" in a["name"].lower()), None)
+        or apks[0]
+    )
     folder = BIN_DIR / "apk"
     folder.mkdir(exist_ok=True)
     dest = folder / f"{provider}-{tag}.apk"
-    if not dest.exists():
+    if not _looks_like_apk(dest):
+        dest.unlink(missing_ok=True)
         download(asset["browser_download_url"], dest, log)
+        if not _looks_like_apk(dest):
+            dest.unlink(missing_ok=True)
+            raise RuntimeError("下载的 APK 不是有效文件，可能被网络拦截了")
     return dest
 
 
