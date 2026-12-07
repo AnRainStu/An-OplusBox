@@ -175,7 +175,7 @@ class RootPage(Page):
         bus.progress.emit(0, 0, f"下载 {provider} 管理器 APK")
 
         def downloaded(apk: Path):
-            self.status.setText(f"安装 {apk.name}…")
+            self.status.setText(f"安装 {apk.name}…（手机若弹窗请确认）")
             bus.progress.emit(0, 0, f"安装 {apk.name}")
 
             def installed(_):

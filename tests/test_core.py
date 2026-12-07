@@ -457,6 +457,43 @@ class BackupTest(unittest.TestCase):
             backup.list_backup(Path(tmp))
 
 
+class AppsInstallTest(unittest.TestCase):
+    def test_stream_timeout_falls_back_to_pm_install(self):
+        calls = []
+
+        def fake_adb(*args, **kwargs):
+            calls.append((args, kwargs.get("timeout")))
+            if args[0] == "install":
+                raise BoxError("命令超时：adb install -r")
+            if args[0] == "shell" and args[1] == "pm":
+                return "Success\n"
+            return ""
+
+        with patch.object(apps.dev, "adb", side_effect=fake_adb):
+            apps.install("t", Path("/tmp/app.apk"), log=lambda _: None)
+
+        names = [call[0] for call in calls]
+        self.assertEqual(names[0][:2], ("install", "-r"))
+        self.assertEqual(names[1][:2], ("push", "/tmp/app.apk"))
+        self.assertEqual(names[2][:3], ("shell", "pm", "install"))
+        self.assertEqual(names[3][:3], ("shell", "rm", "-f"))
+        self.assertTrue(all(timeout for _, timeout in calls[:3]))
+
+    def test_pm_failure_is_reported(self):
+        def fake_adb(*args, **_kwargs):
+            if args[0] == "install":
+                raise BoxError("失败")
+            if args[0] == "shell" and args[1] == "pm":
+                return "Failure [INSTALL_FAILED_VERSION_DOWNGRADE]"
+            return ""
+
+        with (
+            patch.object(apps.dev, "adb", side_effect=fake_adb),
+            self.assertRaisesRegex(BoxError, "VERSION_DOWNGRADE"),
+        ):
+            apps.install("t", Path("/tmp/app.apk"), log=lambda _: None)
+
+
 class ManagerApkTest(unittest.TestCase):
     def test_prefers_arm64_release_and_reuses_cache(self):
         with tempfile.TemporaryDirectory() as tmp:

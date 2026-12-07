@@ -26,12 +26,20 @@ class Device:
         return f"{name}  [{self.serial}]  {mode}"
 
 
-def adb(*args, serial: str | None = None, log=print, quiet=False) -> str:
+def adb(
+    *args,
+    serial: str | None = None,
+    log=print,
+    quiet=False,
+    timeout: float | None = None,
+) -> str:
     cmd = [tools.adb()]
     if serial:
         cmd += ["-s", serial]
     cmd += list(args)
-    return run_quiet(cmd) if quiet else run(cmd, log=log)
+    return (
+        run_quiet(cmd, timeout=timeout) if quiet else run(cmd, log=log, timeout=timeout)
+    )
 
 
 def adb_devices() -> list[Device]:

@@ -93,8 +93,47 @@ def uninstall(serial: str, package: str, log=print) -> None:
     dev.adb("uninstall", package, serial=serial, log=log)
 
 
+INSTALL_TIMEOUT = 300
+
+
 def install(serial: str, apk: Path, log=print) -> None:
-    dev.adb("install", "-r", str(apk), serial=serial, log=log)
+    """安装 APK；流式安装被系统拒绝或超时后，改用 push + pm install。"""
+    apk = Path(apk)
+    try:
+        dev.adb(
+            "install",
+            "-r",
+            str(apk),
+            serial=serial,
+            log=log,
+            timeout=INSTALL_TIMEOUT,
+        )
+        return
+    except BoxError as exc:
+        log(f"流式安装未完成（{exc}），改用 push + pm install")
+
+    remote = f"/data/local/tmp/{apk.name}"
+    dev.adb("push", str(apk), remote, serial=serial, log=log, timeout=INSTALL_TIMEOUT)
+    try:
+        out = dev.adb(
+            "shell",
+            "pm",
+            "install",
+            "-r",
+            remote,
+            serial=serial,
+            log=log,
+            timeout=INSTALL_TIMEOUT,
+        )
+        failure = next(
+            (line.strip() for line in out.splitlines() if "Failure" in line), ""
+        )
+        if failure:
+            if "USER_RESTRICTED" in failure:
+                failure += "（开发者选项里打开「通过 USB 安装应用」再试）"
+            raise BoxError(failure)
+    finally:
+        dev.adb("shell", "rm", "-f", remote, serial=serial, quiet=True)
 
 
 def apk_paths(serial: str, package: str) -> list[str]:
