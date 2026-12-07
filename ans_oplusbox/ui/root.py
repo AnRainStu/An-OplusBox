@@ -185,10 +185,27 @@ class RootPage(Page):
                 bus.toast.emit(f"已安装管理器：{apk.name}", "ok")
 
             def install_failed(message: str):
-                self.manager.setEnabled(True)
-                self.status.setText(f"失败：{message}")
-                bus.progress_done.emit()
-                bus.toast.emit(f"安装管理器失败：{message}", "bad")
+                self.status.setText(f"安装失败：{message}，正在复制到手机 Download…")
+
+                def copied(remote: str):
+                    self.manager.setEnabled(True)
+                    self.status.setText(
+                        f"安装失败，APK 已放到手机 {remote}，请在手机上点开安装。"
+                    )
+                    bus.progress_done.emit()
+                    bus.toast.emit(f"APK 已放到手机 {remote}", "warn")
+
+                def copy_failed(error: str):
+                    self.manager.setEnabled(True)
+                    self.status.setText(f"失败：{message}")
+                    bus.progress_done.emit()
+                    bus.toast.emit(f"安装管理器失败：{error}", "bad")
+
+                run_bg(
+                    lambda log: apps.send_to_download(device.serial, apk, log),
+                    on_ok=copied,
+                    on_fail=copy_failed,
+                )
 
             run_bg(
                 lambda log: apps.install(device.serial, apk, log),

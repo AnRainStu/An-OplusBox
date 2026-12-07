@@ -93,29 +93,21 @@ def uninstall(serial: str, package: str, log=print) -> None:
     dev.adb("uninstall", package, serial=serial, log=log)
 
 
-INSTALL_TIMEOUT = 300
+INSTALL_TIMEOUT = 45
 
 
 def install(serial: str, apk: Path, log=print) -> None:
-    """安装 APK；流式安装被系统拒绝或超时后，改用 push + pm install。"""
+    """安装 APK：直接 push + pm install，失败再退回 adb install。"""
     apk = Path(apk)
+    remote = f"/data/local/tmp/{apk.name}"
+    pushed = False
+    output = None
     try:
         dev.adb(
-            "install",
-            "-r",
-            str(apk),
-            serial=serial,
-            log=log,
-            timeout=INSTALL_TIMEOUT,
+            "push", str(apk), remote, serial=serial, log=log, timeout=INSTALL_TIMEOUT
         )
-        return
-    except BoxError as exc:
-        log(f"流式安装未完成（{exc}），改用 push + pm install")
-
-    remote = f"/data/local/tmp/{apk.name}"
-    dev.adb("push", str(apk), remote, serial=serial, log=log, timeout=INSTALL_TIMEOUT)
-    try:
-        out = dev.adb(
+        pushed = True
+        output = dev.adb(
             "shell",
             "pm",
             "install",
@@ -125,15 +117,38 @@ def install(serial: str, apk: Path, log=print) -> None:
             log=log,
             timeout=INSTALL_TIMEOUT,
         )
-        failure = next(
-            (line.strip() for line in out.splitlines() if "Failure" in line), ""
-        )
-        if failure:
-            if "USER_RESTRICTED" in failure:
-                failure += "（开发者选项里打开「通过 USB 安装应用」再试）"
-            raise BoxError(failure)
+    except BoxError as exc:
+        log(f"pm install 未完成（{exc}），改用 adb install")
     finally:
-        dev.adb("shell", "rm", "-f", remote, serial=serial, quiet=True)
+        if pushed:
+            dev.adb("shell", "rm", "-f", remote, serial=serial, quiet=True)
+
+    if output is not None:
+        failure = next(
+            (line.strip() for line in output.splitlines() if "Failure" in line), ""
+        )
+        if not failure:
+            return
+        if "USER_RESTRICTED" in failure:
+            raise BoxError(failure + "（开发者选项里打开「通过 USB 安装应用」再试）")
+        log(f"pm install 返回 {failure}，改用 adb install")
+
+    dev.adb(
+        "install",
+        "-r",
+        str(apk),
+        serial=serial,
+        log=log,
+        timeout=INSTALL_TIMEOUT,
+    )
+
+
+def send_to_download(serial: str, apk: Path, log=print) -> str:
+    """把 APK 推到手机 Download，供系统校验卡住时手动安装。"""
+    apk = Path(apk)
+    remote = f"/sdcard/Download/{apk.name}"
+    dev.adb("push", str(apk), remote, serial=serial, log=log, timeout=INSTALL_TIMEOUT)
+    return remote
 
 
 def apk_paths(serial: str, package: str) -> list[str]:

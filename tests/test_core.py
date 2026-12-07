@@ -458,13 +458,11 @@ class BackupTest(unittest.TestCase):
 
 
 class AppsInstallTest(unittest.TestCase):
-    def test_stream_timeout_falls_back_to_pm_install(self):
+    def test_pm_install_first_then_cleanup(self):
         calls = []
 
         def fake_adb(*args, **kwargs):
             calls.append((args, kwargs.get("timeout")))
-            if args[0] == "install":
-                raise BoxError("命令超时：adb install -r")
             if args[0] == "shell" and args[1] == "pm":
                 return "Success\n"
             return ""
@@ -473,23 +471,42 @@ class AppsInstallTest(unittest.TestCase):
             apps.install("t", Path("/tmp/app.apk"), log=lambda _: None)
 
         names = [call[0] for call in calls]
-        self.assertEqual(names[0][:2], ("install", "-r"))
-        self.assertEqual(names[1][:2], ("push", "/tmp/app.apk"))
-        self.assertEqual(names[2][:3], ("shell", "pm", "install"))
-        self.assertEqual(names[3][:3], ("shell", "rm", "-f"))
-        self.assertTrue(all(timeout for _, timeout in calls[:3]))
+        self.assertEqual(names[0][:2], ("push", "/tmp/app.apk"))
+        self.assertEqual(names[1][:3], ("shell", "pm", "install"))
+        self.assertEqual(names[2][:3], ("shell", "rm", "-f"))
+        self.assertTrue(all(timeout for _, timeout in calls[:2]))
 
-    def test_pm_failure_is_reported(self):
+    def test_pm_failure_falls_back_to_adb_install(self):
+        calls = []
+
         def fake_adb(*args, **_kwargs):
-            if args[0] == "install":
-                raise BoxError("失败")
+            calls.append(args)
             if args[0] == "shell" and args[1] == "pm":
                 return "Failure [INSTALL_FAILED_VERSION_DOWNGRADE]"
+            if args[0] == "install":
+                raise BoxError("命令超时：adb install")
             return ""
 
         with (
             patch.object(apps.dev, "adb", side_effect=fake_adb),
-            self.assertRaisesRegex(BoxError, "VERSION_DOWNGRADE"),
+            self.assertRaisesRegex(BoxError, "命令超时"),
+        ):
+            apps.install("t", Path("/tmp/app.apk"), log=lambda _: None)
+        self.assertEqual(
+            [call[0] for call in calls], ["push", "shell", "shell", "install"]
+        )
+
+    def test_pm_restriction_error_is_explained(self):
+        def fake_adb(*args, **_kwargs):
+            if args[0] == "shell" and args[1] == "pm":
+                return "Failure [INSTALL_FAILED_USER_RESTRICTED]"
+            if args[0] == "install":
+                raise BoxError("命令超时")
+            return ""
+
+        with (
+            patch.object(apps.dev, "adb", side_effect=fake_adb),
+            self.assertRaisesRegex(BoxError, "USB 安装"),
         ):
             apps.install("t", Path("/tmp/app.apk"), log=lambda _: None)
 
