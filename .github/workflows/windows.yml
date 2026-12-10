@@ -19,7 +19,7 @@ jobs:
       - name: Install
         run: pip install . pyinstaller
       - name: Build
-        run: pyinstaller --noconfirm --windowed --name AnsOPlusBox packaging/windows_entry.py
+        run: pyinstaller --noconfirm --windowed --name AnsOPlusBox --paths . packaging/entry.py
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:

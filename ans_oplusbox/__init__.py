@@ -1,4 +1,4 @@
 """An's OPlusBox。"""
 
-__version__ = "0.10.4"
+__version__ = "1.0.0"
 APP_NAME = "An's OPlusBox"

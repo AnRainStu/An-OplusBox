@@ -4,6 +4,15 @@ OPlus（OPPO / 一加 / realme）设备刷机与玩机工具箱，Python + PySid
 
 灵感与功能参考 [紫罗兰工具箱 VioletToolBox](https://github.com/Smart-Paocai/VioletToolBox)（GPL-3.0，Windows），本项目独立实现，不包含其代码。
 
+## 下载（免安装）
+
+到 [Releases](https://github.com/AnRainStu/An-OplusBox/releases) 下载，目标机器不需要 Python 或 PySide6：
+
+- **Linux x64**：`AnsOPlusBox-linux-x64.tar.gz`，解压后运行 `AnsOPlusBox/AnsOPlusBox`。
+- **Windows x64**：`AnsOPlusBox-windows-x64.zip`，解压后运行 `AnsOPlusBox.exe`。
+
+Linux 包在 CachyOS（glibc 2.44）上构建；很老的发行版可能缺所需 glibc，建议用源码方式运行。
+
 ## 功能
 
 | 模块 | 状态 |
@@ -55,6 +64,25 @@ Windows 的 MTP 卷不走文件路径，请在资源管理器里打开手机，�
 
 想直接用打包好的 exe：推 `v*` 标签或手动运行 `Build Windows` 工作流，
 GitHub Actions 会在 Windows 上构建 `AnsOPlusBox` 并附到 Release（本机没有 Windows 环境，未在真机验证过打包产物）。
+
+### 打包免安装版（PySide6 一起打进去）
+
+Linux：
+
+```bash
+./packaging/build-linux.sh
+```
+
+输出 `dist/AnsOPlusBox/`，整个目录拷走就能运行；同时生成 `dist/AnsOPlusBox-linux-x64.tar.gz` 方便分发。
+目标机器不需要装 Python 或 PySide6。
+
+Windows：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\build-windows.ps1
+```
+
+输出 `dist\AnsOPlusBox\AnsOPlusBox.exe`，同样自带 PySide6。
 
 依赖：`adb` / `fastboot` 缺失时自动下载 platform-tools；首次点「投屏」会自动装 scrcpy。
 
