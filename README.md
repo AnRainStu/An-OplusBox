@@ -9,7 +9,7 @@ OPlus（OPPO / 一加 / realme）设备刷机与玩机工具箱，Python + PySid
 到 [Releases](https://github.com/AnRainStu/An-OplusBox/releases) 下载，目标机器不需要 Python 或 PySide6：
 
 - **Linux x64**：`AnsOPlusBox-linux-x64.tar.gz`，解压后运行 `AnsOPlusBox/AnsOPlusBox`。
-- **Windows x64**：`AnsOPlusBox-windows-x64.zip`，解压后运行 `AnsOPlusBox.exe`。
+- **Windows x64**：`AnsOPlusBox.zip`，解压后运行 `AnsOPlusBox.exe`。
 - **macOS Apple Silicon**：`AnsOPlusBox-macos-arm64.zip`，解压后打开 `AnsOPlusBox.app`（首次右键 → 打开）。
 - **macOS Intel**：`AnsOPlusBox-macos-x64.zip`，同上。
 
