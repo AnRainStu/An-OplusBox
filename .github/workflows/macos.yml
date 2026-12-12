@@ -30,13 +30,28 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: pip install . pyinstaller
+        run: pip install "PySide6-Essentials==6.7.3" . pyinstaller
       - name: Build
-        run: pyinstaller --noconfirm --clean --windowed --name AnsOPlusBox --paths . packaging/entry.py
+        run: pyinstaller --noconfirm --clean --windowed --name AnsOPlusBox --osx-bundle-identifier com.anrain.oplusbox --paths . packaging/entry.py
+      - name: Set minimum macOS
+        run: |
+          /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 11.0" dist/AnsOPlusBox.app/Contents/Info.plist 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 11.0" dist/AnsOPlusBox.app/Contents/Info.plist
       - name: Sign (ad-hoc)
         run: codesign --force --deep --sign - dist/AnsOPlusBox.app
       - name: Zip
-        run: ditto -c -k --keepParent dist/AnsOPlusBox.app dist/AnsOPlusBox-macos-${{ matrix.arch }}.zip
+        run: |
+          mkdir -p "dist/macos-${{ matrix.arch }}"
+          cp -R dist/AnsOPlusBox.app "dist/macos-${{ matrix.arch }}/"
+          cat > "dist/macos-${{ matrix.arch }}/首次打开说明.txt" <<'EOF'
+          首次打开如果提示“无法验证开发者”或“此软件需要更新”：
+          1. 右键 AnsOPlusBox.app → 打开；仍被拦时执行：
+             xattr -dr com.apple.quarantine /Applications/AnsOPlusBox.app
+          2. 或在“系统设置 → 隐私与安全性”里点“仍要打开”。
+
+          要求 macOS 11 或更新版本。
+          EOF
+          ditto -c -k --keepParent "dist/macos-${{ matrix.arch }}" dist/AnsOPlusBox-macos-${{ matrix.arch }}.zip
       - uses: actions/upload-artifact@v4
         with:
           name: AnsOPlusBox-macos-${{ matrix.arch }}
@@ -47,5 +62,6 @@ jobs:
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
           files: dist/AnsOPlusBox-macos-${{ matrix.arch }}.zip
+          overwrite_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

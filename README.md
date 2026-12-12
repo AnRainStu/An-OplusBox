@@ -13,8 +13,13 @@ OPlus（OPPO / 一加 / realme）设备刷机与玩机工具箱，Python + PySid
 - **macOS Apple Silicon**：`AnsOPlusBox-macos-arm64.zip`，解压后打开 `AnsOPlusBox.app`（首次右键 → 打开）。
 - **macOS Intel**：`AnsOPlusBox-macos-x64.zip`，同上。
 
-macOS 包在 Apple Silicon / Intel 上分别构建并 ad-hoc 签名，没有 Apple 公证；
-首次打开如果被 Gatekeeper 拦住，右键应用选「打开」即可。
+macOS 包要求 **macOS 11+**，兼容包使用 PySide6 6.7.3（6.12 需要 macOS 14+）。
+没有 Apple 公证；若提示“无法验证开发者”或“此软件需要更新”，右键应用选「打开」，
+或在终端执行：
+
+```bash
+xattr -dr com.apple.quarantine /Applications/AnsOPlusBox.app
+```
 
 Linux 包在 CachyOS（glibc 2.44）上构建；很老的发行版可能缺所需 glibc，建议用源码方式运行。
 
