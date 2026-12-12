@@ -1,0 +1,51 @@
+name: Build macOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "附加到已有 Release 的 tag（例如 v1.0.0，留空只上传 artifact）"
+        required: false
+        default: ""
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install . pyinstaller
+      - name: Build
+        run: pyinstaller --noconfirm --clean --windowed --name AnsOPlusBox --paths . packaging/entry.py
+      - name: Sign (ad-hoc)
+        run: codesign --force --deep --sign - dist/AnsOPlusBox.app
+      - name: Zip
+        run: ditto -c -k --keepParent dist/AnsOPlusBox.app dist/AnsOPlusBox-macos-${{ matrix.arch }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AnsOPlusBox-macos-${{ matrix.arch }}
+          path: dist/AnsOPlusBox-macos-${{ matrix.arch }}.zip
+      - name: Attach to release
+        if: github.event_name == 'push' || inputs.release_tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          files: dist/AnsOPlusBox-macos-${{ matrix.arch }}.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
