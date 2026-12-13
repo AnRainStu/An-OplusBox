@@ -457,6 +457,24 @@ class BackupTest(unittest.TestCase):
             backup.list_backup(Path(tmp))
 
 
+class FrozenToolsTest(unittest.TestCase):
+    def test_bundled_platform_tools_take_priority(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "AnsOPlusBox"
+            exe.write_text("")
+            adb = Path(tmp) / "platform-tools" / "adb"
+            adb.parent.mkdir()
+            adb.write_text("")
+            adb.chmod(0o755)
+            with (
+                patch.object(tools.sys, "frozen", True, create=True),
+                patch.object(tools.sys, "executable", str(exe)),
+                patch.object(tools.sys, "platform", "linux"),
+                patch.object(tools, "BIN_DIR", Path(tmp) / "bin"),
+            ):
+                self.assertEqual(tools.which("adb"), str(adb))
+
+
 class AppsInstallTest(unittest.TestCase):
     def test_pm_install_first_then_cleanup(self):
         calls = []

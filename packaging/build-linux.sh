@@ -19,6 +19,9 @@ export TMPDIR="${TMPDIR:-$PWD/tmp}"
 
 .venv/bin/pyinstaller --noconfirm --clean --windowed --name AnsOPlusBox --paths . packaging/entry.py
 
+# adb / fastboot 一起打包，首次使用不再联网下载
+.venv/bin/python packaging/fetch_platform_tools.py dist/AnsOPlusBox
+
 archive="dist/AnsOPlusBox-linux-x64.tar.gz"
 tar -czf "$archive" -C dist AnsOPlusBox
 echo "完成：dist/AnsOPlusBox（可直接运行 ./dist/AnsOPlusBox/AnsOPlusBox）"

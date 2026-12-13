@@ -47,10 +47,28 @@ for _key in ("TMPDIR", "TEMP", "TMP"):
     os.environ.setdefault(_key, str(TMP_DIR))
 
 
+def _frozen_tool_dirs() -> list[Path]:
+    """打包后的平台工具目录：解压版在可执行文件旁，macOS 在 .app/Contents/Resources。"""
+    if not getattr(sys, "frozen", False):
+        return []
+    exe = Path(sys.executable).resolve()
+    dirs = [exe.parent]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        dirs.append(Path(meipass))
+    if sys.platform == "darwin":
+        dirs.append(exe.parent.parent / "Resources")
+    return dirs
+
+
 def which(name: str) -> str | None:
     names = (name, name + ".exe") if sys.platform == "win32" else (name,)
     candidates = []
     for candidate in names:
+        # 打包版自带的 platform-tools 优先，避免首次使用还要联网下载
+        candidates += [
+            folder / "platform-tools" / candidate for folder in _frozen_tool_dirs()
+        ]
         candidates += [
             BIN_DIR / candidate,
             BIN_DIR / "platform-tools" / candidate,

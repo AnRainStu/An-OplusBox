@@ -33,6 +33,8 @@ jobs:
         run: pip install "PySide6-Essentials==6.7.3" . pyinstaller
       - name: Build
         run: pyinstaller --noconfirm --clean --windowed --name AnsOPlusBox --osx-bundle-identifier com.anrain.oplusbox --paths . packaging/entry.py
+      - name: Bundle platform-tools
+        run: python packaging/fetch_platform_tools.py "dist/AnsOPlusBox.app/Contents/Resources"
       - name: Set minimum macOS
         run: |
           /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 11.0" dist/AnsOPlusBox.app/Contents/Info.plist 2>/dev/null \

@@ -6,7 +6,8 @@ OPlus（OPPO / 一加 / realme）设备刷机与玩机工具箱，Python + PySid
 
 ## 下载（免安装）
 
-到 [Releases](https://github.com/AnRainStu/An-OplusBox/releases) 下载，目标机器不需要 Python 或 PySide6：
+到 [Releases](https://github.com/AnRainStu/An-OplusBox/releases) 下载，目标机器不需要 Python 或 PySide6，
+也不需要单独装 adb / fastboot（platform-tools 已打进包内）：
 
 - **Linux x64**：`AnsOPlusBox-linux-x64.tar.gz`，解压后运行 `AnsOPlusBox/AnsOPlusBox`。
 - **Windows x64**：`AnsOPlusBox.zip`，解压后运行 `AnsOPlusBox.exe`。
@@ -102,7 +103,8 @@ macOS：
 
 输出 `dist/AnsOPlusBox.app` 和 `dist/AnsOPlusBox-macos-<arch>.zip`。
 
-依赖：`adb` / `fastboot` 缺失时自动下载 platform-tools；首次点「投屏」会自动装 scrcpy。
+依赖：打包版自带 `adb` / `fastboot`（platform-tools）和 PySide6；源码方式运行时，
+缺失的 adb / fastboot 会自动下载 platform-tools，首次点「投屏」会自动装 scrcpy。
 
 scrcpy 自动安装的来源是官方发布包：
 

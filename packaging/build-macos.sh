@@ -20,6 +20,9 @@ export TMPDIR="${TMPDIR:-$PWD/tmp}"
 
 .venv/bin/pyinstaller --noconfirm --clean --windowed --name AnsOPlusBox --osx-bundle-identifier com.anrain.oplusbox --paths . packaging/entry.py
 
+# adb / fastboot 放进 .app/Contents/Resources，首次使用不再联网下载
+.venv/bin/python packaging/fetch_platform_tools.py "dist/AnsOPlusBox.app/Contents/Resources"
+
 /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 11.0" dist/AnsOPlusBox.app/Contents/Info.plist 2>/dev/null \
     || /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 11.0" dist/AnsOPlusBox.app/Contents/Info.plist
 codesign --force --deep --sign - dist/AnsOPlusBox.app

@@ -10,5 +10,6 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
 
 .venv\Scripts\python.exe -m pip install --quiet pyinstaller
 .venv\Scripts\pyinstaller.exe --noconfirm --clean --windowed --name AnsOPlusBox --paths . packaging\entry.py
+.venv\Scripts\python.exe packaging\fetch_platform_tools.py dist\AnsOPlusBox
 
 Write-Host "完成：dist\AnsOPlusBox\AnsOPlusBox.exe"
