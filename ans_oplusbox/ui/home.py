@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QPainter
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -12,43 +15,76 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMessageBox,
+    QVBoxLayout,
     QWidget,
 )
 
 from ..core import device as dev
 from ..core import flash, tools
 from .base import Page, bus, button, group, muted, row, run_bg, state
-from .icons import icon
+from .icons import PHONES, icon
+
+
+class PhonePreview(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.art = QSvgRenderer(PHONES)
+        self.art.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
+        self.setMinimumHeight(84)
+        self.setMaximumHeight(224)
+
+    def paintEvent(self, event):
+        with QPainter(self) as painter:
+            self.art.render(painter)
 
 
 class HomePage(Page):
     def __init__(self):
         super().__init__()
         self.setObjectName("home")
-        self.body.setContentsMargins(0, 0, 0, 0)
         self.welcome = QWidget()
-        intro = QGridLayout(self.welcome)
-        intro.setContentsMargins(36, 10, 8, 10)
-        intro.setVerticalSpacing(12)
-        wordmark = QLabel("OPLUSBOX")
-        wordmark.setObjectName("wordmark")
+        self.welcome.setObjectName("welcome")
+        intro = QVBoxLayout(self.welcome)
+        intro.setContentsMargins(0, 0, 0, 0)
+        intro.setSpacing(8)
         self.connection = QLabel()
         self.connection.setObjectName("connection")
+        self.connection.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.hint = muted("")
-        self.hint.setMaximumWidth(300)
-        intro.addWidget(wordmark, 1, 0)
-        intro.addWidget(self.connection, 2, 0)
-        intro.addWidget(self.hint, 3, 0)
-        intro.setRowStretch(0, 1)
-        intro.setRowStretch(4, 1)
-        intro.setColumnStretch(1, 1)
+        self.hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        refresh = button("刷新设备", self._refresh_devices, accent=True)
+        refresh.setObjectName("connect")
+        intro.addStretch(1)
+        intro.addWidget(PhonePreview(), 6)
+        intro.addWidget(self.connection)
+        intro.addWidget(self.hint)
+        intro.addSpacing(4)
+        intro.addWidget(refresh, 0, Qt.AlignmentFlag.AlignHCenter)
+        intro.addStretch(1)
         self.body.addWidget(self.welcome, 1)
         self.info_left = QFormLayout()
         self.info_right = QFormLayout()
+        for form in (self.info_left, self.info_right):
+            form.setHorizontalSpacing(12)
+            form.setVerticalSpacing(5)
         info_row = QHBoxLayout()
-        info_row.addLayout(self.info_left, 1)
-        info_row.addLayout(self.info_right, 1)
-        self.info_box = group("设备信息", info_row)
+        self.preview = PhonePreview()
+        info_row.addWidget(self.preview, 1)
+        details = QVBoxLayout()
+        details.setSpacing(10)
+        details.addStretch()
+        self.device_name = QLabel()
+        self.device_name.setObjectName("pageTitle")
+        self.device_name.setTextFormat(Qt.TextFormat.PlainText)
+        self.device_name.setWordWrap(True)
+        details.addWidget(self.device_name)
+        fields = QHBoxLayout()
+        fields.addLayout(self.info_left, 1)
+        fields.addLayout(self.info_right, 1)
+        details.addLayout(fields)
+        details.addStretch()
+        info_row.addLayout(details, 3)
+        self.info_box = group("", info_row)
 
         self.body.addWidget(self.info_box, 1)
         self.quick = group("快捷操作", self._quick_grid())
@@ -57,6 +93,10 @@ class HomePage(Page):
 
         state.changed.connect(self.refresh_info)
         self.refresh_info()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.preview.setVisible(self.width() >= 760)
 
     def _quick_grid(self):
         grid = QGridLayout()
@@ -83,13 +123,19 @@ class HomePage(Page):
         layout.addWidget(self.tool_hint, 0, 0)
         layout.setColumnStretch(0, 1)
         layout.addWidget(
-            button("安装 / 更新 platform-tools", self._install_tools), 0, 1
+            button(
+                "安装或更新平台工具",
+                self._install_tools,
+                flat=True,
+                tip="安装或更新 Android SDK Platform-Tools",
+            ),
+            0,
+            1,
         )
         self.wireless = button("无线调试", self._wireless)
         layout.addWidget(self.wireless, 0, 2)
         self.refresh = button("刷新设备", self._refresh_devices, accent=True)
-        self._refresh_icon()
-        bus.theme_changed.connect(self._refresh_icon)
+        self.refresh.setIcon(icon("刷新"))
         layout.addWidget(self.refresh, 0, 3)
 
         self.keys = QWidget()
@@ -107,9 +153,6 @@ class HomePage(Page):
         layout.addWidget(self.keys, 1, 0, 1, 4)
         self._update_hint()
         return layout
-
-    def _refresh_icon(self):
-        self.refresh.setIcon(icon("刷新"))
 
     # ---------- 动作 ----------
 
@@ -213,21 +256,23 @@ class HomePage(Page):
         self.welcome.setVisible(not device)
         self.info_box.setVisible(bool(device))
         self.quick.setVisible(bool(device))
+        self.refresh.setVisible(bool(device))
         self.quick.setEnabled(
             bool(state.current_adb() or (device and device.mode == "fastboot"))
         )
         self.wireless.setVisible(bool(state.current_adb()))
         self.keys.setVisible(bool(state.current_adb()))
         if not device:
-            self.connection.setText("选择目标设备" if state.devices else "等待设备连接")
+            self.connection.setText("选择目标设备" if state.devices else "连接你的设备")
             self.hint.setText(
                 "在侧栏按序列号选择要操作的手机。"
                 if state.devices
-                else "通过 USB 连接手机，开启 USB 调试，\n或在 Fastboot 模式下连接。"
+                else "用 USB 数据线连接手机，开启 USB 调试或进入 Fastboot 模式。"
             )
             self._update_hint()
             return
-        self.info_left.addRow(QLabel(f"读取 {device.serial} …"))
+        self.device_name.setText(device.model or "设备信息")
+        self.info_left.addRow(muted("正在读取设备信息…"))
         run_bg(
             lambda log: dev.device_info(device),
             on_ok=lambda info: self._fill_info(info) if key == self._info_key else None,
@@ -243,8 +288,11 @@ class HomePage(Page):
         for index, (key, value) in enumerate(info.items()):
             form = self.info_left if index % 2 == 0 else self.info_right
             label = QLabel(value or "-")
+            label.setTextFormat(Qt.TextFormat.PlainText)
             label.setWordWrap(True)
-            form.addRow(QLabel(f"{key}："), label)
+            name = muted(key)
+            name.setWordWrap(False)
+            form.addRow(name, label)
         self._update_hint()
 
     def _update_hint(self):

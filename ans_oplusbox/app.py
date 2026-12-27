@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QVBoxLayout,
+    QWidget,
 )
 
 from . import APP_NAME, __version__
@@ -37,7 +38,6 @@ from .ui.files import FilesPage
 from .ui.flash import FlashPage
 from .ui.home import HomePage, MirrorPage
 from .ui.icons import icon
-from .ui.mist import MistWindow
 from .ui.root import RootPage
 from .ui.theme import (
     ANIMATIONS_ENABLED,
@@ -158,8 +158,6 @@ class MainWindow(QMainWindow):
         self.stack = AnimatedStack()
         for label, page_cls in PAGES:
             self.nav.addItem(label)
-            item = self.nav.item(self.nav.count() - 1)
-            item.setSizeHint(QSize(124, max(32, self.fontMetrics().height() + 12)))
             self.stack.addWidget(page_cls())
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.nav.setCurrentRow(0)
@@ -169,6 +167,8 @@ class MainWindow(QMainWindow):
         mark = QLabel()
         mark.setPixmap(self.windowIcon().pixmap(28, 28))
         brand = QHBoxLayout()
+        brand.setContentsMargins(6, 4, 0, 6)
+        brand.setSpacing(8)
         brand.addWidget(mark)
         brand.addWidget(title, 1)
         self.device_chip = QLabel("未连接设备")
@@ -206,7 +206,7 @@ class MainWindow(QMainWindow):
         log_box = QFrame()
         log_box.setObjectName("logBox")
         log_layout = QVBoxLayout(log_box)
-        log_layout.setContentsMargins(8, 2, 8, 8)
+        log_layout.setContentsMargins(16, 3, 12, 6)
         log_layout.setSpacing(3)
         log_layout.addLayout(log_header)
         log_layout.addWidget(self.progress_label)
@@ -236,13 +236,14 @@ class MainWindow(QMainWindow):
         self.log_split.setStretchFactor(0, 5)
         self.log_split.setStretchFactor(1, 1)
 
-        root = MistWindow()
+        root = QWidget()
         layout = QHBoxLayout(root)
-        layout.setContentsMargins(10, 10, 10, 4)
-        layout.setSpacing(12)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         layout.addWidget(self.sidebar)
         layout.addWidget(self.log_split, 1)
         self.setCentralWidget(root)
+        self.nav.setFocus()
 
         QShortcut(QKeySequence.StandardKey.Quit, self, activated=self.close)
         self._update_status()
@@ -328,9 +329,6 @@ class MainWindow(QMainWindow):
         if app is None:
             return
         apply_theme(app, self._current_mode())
-        for widget in app.allWidgets():
-            if isinstance(widget, LogView):
-                widget.refresh_palette()
         bus.theme_changed.emit()
 
     def _toggle_log(self):
@@ -480,6 +478,12 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         if hasattr(self, "sidebar"):
             self.sidebar.setFixedWidth(176 if self.width() < 980 else 202)
+            height = max(
+                36 if self.height() >= 640 else 32, self.fontMetrics().height() + 12
+            )
+            if self.nav.item(0).sizeHint().height() != height:
+                for i in range(self.nav.count()):
+                    self.nav.item(i).setSizeHint(QSize(124, height))
         if hasattr(self, "toast"):
             self.toast._place()
 

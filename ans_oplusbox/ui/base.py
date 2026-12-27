@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
-from PySide6.QtGui import QColor, QFontDatabase, QPalette, QTextCharFormat
+from PySide6.QtGui import QColor, QFontDatabase, QSyntaxHighlighter
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -153,6 +153,15 @@ def start_polling(parent: QObject) -> None:
     tick()
 
 
+class LogColors(QSyntaxHighlighter):
+    def highlightBlock(self, text):
+        level = classify(text)
+        if level:
+            self.setFormat(
+                0, self.currentBlock().length() - 1, QColor(current[f"{level}_text"])
+            )
+
+
 class LogView(QPlainTextEdit):
     def __init__(self):
         super().__init__()
@@ -163,24 +172,9 @@ class LogView(QPlainTextEdit):
         font.setPointSizeF(9.5)
         self.setFont(font)
         self.setPlaceholderText("操作日志会显示在这里")
-        self.refresh_palette()
-        bus.log.connect(self.append_line)
-
-    def append_line(self, text: str):
-        level = classify(text)
-        cursor = self.textCursor()
-        cursor.movePosition(cursor.MoveOperation.End)
-        fmt = QTextCharFormat()
-        if level:
-            fmt.setForeground(QColor(current[f"log_{level}"]))
-        cursor.insertText(text + "\n", fmt)
-        self.setTextCursor(cursor)
-        self.ensureCursorVisible()
-
-    def refresh_palette(self):
-        palette = self.palette()
-        palette.setColor(QPalette.ColorRole.PlaceholderText, QColor("#bdcfe8"))
-        self.setPalette(palette)
+        self.colors = LogColors(self.document())
+        bus.theme_changed.connect(self.colors.rehighlight)
+        bus.log.connect(self.appendPlainText)
 
 
 class Page(QFrame):
@@ -200,7 +194,7 @@ class Page(QFrame):
         inner = QWidget()
         inner.setObjectName("page")
         self.body = QVBoxLayout(inner)
-        self.body.setContentsMargins(12, 8, 12, 12)
+        self.body.setContentsMargins(16, 12, 16, 8)
         self.body.setSpacing(9)
         scroll.setWidget(inner)
         outer.addWidget(scroll)
