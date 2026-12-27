@@ -472,7 +472,7 @@ class FrozenToolsTest(unittest.TestCase):
                 patch.object(tools.sys, "platform", "linux"),
                 patch.object(tools, "BIN_DIR", Path(tmp) / "bin"),
             ):
-                self.assertEqual(tools.which("adb"), str(adb))
+                self.assertEqual(tools.which("adb"), str(adb.resolve()))
 
 
 class AppsInstallTest(unittest.TestCase):

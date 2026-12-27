@@ -55,7 +55,7 @@ fastboot $* reboot
         ):
             xiaomi.write(plan, {2}, "chosen", False, self.log, self.log, self.log)
             run.assert_called_once()
-        self.assertEqual(list(self.folder.iterdir()), [plan.source])
+        self.assertEqual(list(self.folder.resolve().iterdir()), [plan.source])
 
     def test_product_anti_and_erase_guard(self):
         plan = self.archive()
