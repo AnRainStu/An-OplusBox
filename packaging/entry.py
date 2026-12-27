@@ -13,10 +13,23 @@ if sys.argv[1:] == ["--smoke-test"]:
     qt = app.QApplication([])
     app.apply_theme(qt, "light")
     window = app.MainWindow(poll=False)
+    window.resize(820, 565)
     window.show()
-    for index in range(len(app.PAGES)):
-        window.nav.setCurrentRow(index)
-        qt.processEvents()
+    for mode in ("light", "dark"):
+        if mode == "dark":
+            app.apply_theme(qt, mode)
+            app.bus.theme_changed.emit()
+        for index in range(len(app.PAGES)):
+            window.nav.setCurrentRow(index)
+            qt.processEvents()
+            if (
+                window.stack.currentIndex() != index
+                or window.selector.isVisible()
+                == isinstance(window.stack.currentWidget(), app.EdlPage)
+            ):
+                raise RuntimeError(f"Navigation failed: {mode}, page {index}")
+        if window.grab().isNull() or window.centralWidget()._dark != (mode == "dark"):
+            raise RuntimeError(f"Could not render {mode} theme")
     for name in ("adb", "fastboot", "scrcpy", "ksud", "qdl"):
         path = tools.which(name)
         if not path or not any(

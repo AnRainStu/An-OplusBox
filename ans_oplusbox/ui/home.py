@@ -18,14 +18,31 @@ from PySide6.QtWidgets import (
 from ..core import device as dev
 from ..core import flash, tools
 from .base import Page, bus, button, group, muted, row, run_bg, state
+from .icons import icon
 
 
 class HomePage(Page):
-    title = "主页"
-    subtitle = ""
-
     def __init__(self):
         super().__init__()
+        self.setObjectName("home")
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.welcome = QWidget()
+        intro = QGridLayout(self.welcome)
+        intro.setContentsMargins(36, 10, 8, 10)
+        intro.setVerticalSpacing(12)
+        wordmark = QLabel("OPLUSBOX")
+        wordmark.setObjectName("wordmark")
+        self.connection = QLabel()
+        self.connection.setObjectName("connection")
+        self.hint = muted("")
+        self.hint.setMaximumWidth(300)
+        intro.addWidget(wordmark, 1, 0)
+        intro.addWidget(self.connection, 2, 0)
+        intro.addWidget(self.hint, 3, 0)
+        intro.setRowStretch(0, 1)
+        intro.setRowStretch(4, 1)
+        intro.setColumnStretch(1, 1)
+        self.body.addWidget(self.welcome, 1)
         self.info_left = QFormLayout()
         self.info_right = QFormLayout()
         info_row = QHBoxLayout()
@@ -33,10 +50,10 @@ class HomePage(Page):
         info_row.addLayout(self.info_right, 1)
         self.info_box = group("设备信息", info_row)
 
-        self.body.addWidget(self.info_box)
-        self.body.addWidget(group("快捷操作", self._quick_grid()))
-        self.body.addWidget(group("工具", self._tools_row()))
-        self.body.addStretch(1)
+        self.body.addWidget(self.info_box, 1)
+        self.quick = group("快捷操作", self._quick_grid())
+        self.body.addWidget(self.quick)
+        self.body.addWidget(group("", self._tools_row()))
 
         state.changed.connect(self.refresh_info)
         self.refresh_info()
@@ -62,14 +79,21 @@ class HomePage(Page):
 
     def _tools_row(self):
         layout = QGridLayout()
+        self.tool_hint = muted("")
+        layout.addWidget(self.tool_hint, 0, 0)
+        layout.setColumnStretch(0, 1)
         layout.addWidget(
-            button("安装 / 更新 platform-tools", self._install_tools), 0, 0
+            button("安装 / 更新 platform-tools", self._install_tools), 0, 1
         )
-        layout.addWidget(button("无线调试", self._wireless), 0, 1)
-        layout.addWidget(button("刷新设备", self._refresh_devices), 0, 2)
+        self.wireless = button("无线调试", self._wireless)
+        layout.addWidget(self.wireless, 0, 2)
+        self.refresh = button("刷新设备", self._refresh_devices, accent=True)
+        self._refresh_icon()
+        bus.theme_changed.connect(self._refresh_icon)
+        layout.addWidget(self.refresh, 0, 3)
 
-        keys = QWidget()
-        key_row = QHBoxLayout(keys)
+        self.keys = QWidget()
+        key_row = QHBoxLayout(self.keys)
         key_row.setContentsMargins(0, 0, 0, 0)
         key_row.setSpacing(6)
         for label, name, tip in (
@@ -80,11 +104,12 @@ class HomePage(Page):
             key_row.addWidget(
                 button(label, lambda _=False, n=name: self._key(n), tip=tip)
             )
-        layout.addWidget(keys, 1, 0, 1, 3)
-        self.tool_hint = muted("")
-        layout.addWidget(self.tool_hint, 2, 0, 1, 3)
+        layout.addWidget(self.keys, 1, 0, 1, 4)
         self._update_hint()
         return layout
+
+    def _refresh_icon(self):
+        self.refresh.setIcon(icon("刷新"))
 
     # ---------- 动作 ----------
 
@@ -180,18 +205,25 @@ class HomePage(Page):
 
     def refresh_info(self):
         device = state.current()
-        key = (device.serial, device.state) if device else None
+        key = (device.serial, device.state) if device else len(state.devices)
         if key == getattr(self, "_info_key", object()):
             return
         self._info_key = key
         self._clear_info()
+        self.welcome.setVisible(not device)
+        self.info_box.setVisible(bool(device))
+        self.quick.setVisible(bool(device))
+        self.quick.setEnabled(
+            bool(state.current_adb() or (device and device.mode == "fastboot"))
+        )
+        self.wireless.setVisible(bool(state.current_adb()))
+        self.keys.setVisible(bool(state.current_adb()))
         if not device:
-            self.info_left.addRow(
-                muted(
-                    "请在侧栏选择目标设备。"
-                    if state.devices
-                    else "请连接手机并打开 USB 调试，或在 Fastboot 模式下连接。"
-                )
+            self.connection.setText("选择目标设备" if state.devices else "等待设备连接")
+            self.hint.setText(
+                "在侧栏按序列号选择要操作的手机。"
+                if state.devices
+                else "通过 USB 连接手机，开启 USB 调试，\n或在 Fastboot 模式下连接。"
             )
             self._update_hint()
             return
@@ -224,7 +256,9 @@ class HomePage(Page):
         if not tools.which("scrcpy"):
             missing.append("scrcpy")
         self.tool_hint.setText(
-            "缺少：" + "、".join(missing) if missing else "工具就绪。"
+            "缺少：" + "、".join(missing)
+            if missing
+            else "ADB、Fastboot 和投屏工具已就绪"
         )
 
 

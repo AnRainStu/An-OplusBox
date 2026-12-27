@@ -6,6 +6,7 @@ from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QColor, QFontDatabase, QPalette, QTextCharFormat
 from PySide6.QtWidgets import (
     QComboBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
@@ -178,19 +179,17 @@ class LogView(QPlainTextEdit):
 
     def refresh_palette(self):
         palette = self.palette()
-        palette.setColor(
-            QPalette.ColorRole.PlaceholderText, QColor(current["placeholder"])
-        )
+        palette.setColor(QPalette.ColorRole.PlaceholderText, QColor("#bdcfe8"))
         self.setPalette(palette)
 
 
-class Page(QWidget):
+class Page(QFrame):
     title = ""
     subtitle = ""
 
     def __init__(self):
         super().__init__()
-        self.setObjectName("page")
+        self.setObjectName("surface")
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         scroll = QScrollArea()
@@ -202,7 +201,7 @@ class Page(QWidget):
         inner.setObjectName("page")
         self.body = QVBoxLayout(inner)
         self.body.setContentsMargins(12, 8, 12, 12)
-        self.body.setSpacing(12)
+        self.body.setSpacing(9)
         scroll.setWidget(inner)
         outer.addWidget(scroll)
         if self.title:

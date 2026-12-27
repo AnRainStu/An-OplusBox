@@ -6,6 +6,10 @@
 
 灵感与功能参考 [紫罗兰工具箱 VioletToolBox](https://github.com/Smart-Paocai/VioletToolBox)（GPL-3.0，Windows），本项目独立实现，不包含其代码。
 
+![雾蓝主题 · 等待设备连接](docs/home-dark.png)
+
+[浅色主页](docs/home-light.png) · [小米可视刷写（模拟数据）](docs/flash-light.png) · [界面设计说明](DESIGN.md)
+
 ## 下载（免安装）
 
 在 [Releases](https://github.com/AnRainStu/An-OplusBox/releases) 选择对应系统的完整压缩包。1.1 预览包内含 Python、PySide6、adb、fastboot、scrcpy、QDL、ksud 及 FinaSU ARM64 组件。请保留解压后的目录结构。设备驱动、固件和授权 Firehose 需自行准备。
@@ -23,7 +27,7 @@ Linux 包在 CachyOS（glibc 2.44）上构建；很老的发行版可能缺所�
 
 | 模块 | 状态 |
 |---|---|
-| 简洁构成主义界面、全局设备选择、跟随系统 / 浅色 / 深色 | 刷写时锁定目标设备；设备断开后不会自动改刷另一台 |
+| 雾蓝雨窗界面、全局设备选择、跟随系统 / 浅色 / 深色 | 刷写时锁定目标设备；设备断开后不会自动改刷另一台 |
 | 动效 + 刷机 / 解包进度条 + 彩色日志（成功绿 / 失败红） | 可用 |
 | 完成提示：右下角浮层 + 系统通知（窗口在后台时）；日志可复制/清空；窗口大小与日志高度记忆 | 可用 |
 | 主页：设备信息、快捷重启、槽位切换 | 多台设备连接时在侧栏按序列号选择 |

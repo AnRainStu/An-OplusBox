@@ -16,13 +16,13 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
+    QFrame,
     QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QMainWindow,
     QMessageBox,
     QVBoxLayout,
-    QWidget,
 )
 
 from . import APP_NAME, __version__
@@ -37,6 +37,7 @@ from .ui.files import FilesPage
 from .ui.flash import FlashPage
 from .ui.home import HomePage, MirrorPage
 from .ui.icons import icon
+from .ui.mist import MistWindow
 from .ui.root import RootPage
 from .ui.theme import (
     ANIMATIONS_ENABLED,
@@ -153,13 +154,12 @@ class MainWindow(QMainWindow):
         self._log_sized = False
 
         self.nav = GlassNav()
-        self.nav.setIconSize(QSize(20, 20))
+        self.nav.setIconSize(QSize(18, 18))
         self.stack = AnimatedStack()
         for label, page_cls in PAGES:
             self.nav.addItem(label)
             item = self.nav.item(self.nav.count() - 1)
-            item.setIcon(icon(label))
-            item.setSizeHint(QSize(124, max(36, self.fontMetrics().height() + 16)))
+            item.setSizeHint(QSize(124, max(32, self.fontMetrics().height() + 12)))
             self.stack.addWidget(page_cls())
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.nav.setCurrentRow(0)
@@ -167,7 +167,7 @@ class MainWindow(QMainWindow):
         title = QLabel("OPlusBox")
         title.setObjectName("brand")
         mark = QLabel()
-        mark.setPixmap(icon("logo").pixmap(32, 32))
+        mark.setPixmap(self.windowIcon().pixmap(28, 28))
         brand = QHBoxLayout()
         brand.addWidget(mark)
         brand.addWidget(title, 1)
@@ -194,7 +194,7 @@ class MainWindow(QMainWindow):
         self._progress_timer.timeout.connect(self._hide_progress)
 
         log_header = QHBoxLayout()
-        log_title = QLabel("日志")
+        log_title = QLabel("操作日志")
         log_title.setObjectName("logHeader")
         log_header.addWidget(log_title)
         log_header.addStretch(1)
@@ -203,16 +203,18 @@ class MainWindow(QMainWindow):
         )
         log_header.addWidget(button("清空", self._clear_log, flat=True, tip="清空日志"))
 
-        log_box = QWidget()
+        log_box = QFrame()
+        log_box.setObjectName("logBox")
         log_layout = QVBoxLayout(log_box)
-        log_layout.setContentsMargins(0, 0, 0, 0)
-        log_layout.setSpacing(6)
+        log_layout.setContentsMargins(8, 2, 8, 8)
+        log_layout.setSpacing(3)
         log_layout.addLayout(log_header)
         log_layout.addWidget(self.progress_label)
         log_layout.addWidget(self.progress)
         log_layout.addWidget(self.log, 1)
 
         side_content = QVBoxLayout()
+        side_content.setSpacing(6)
         side_content.addLayout(brand)
         self.selector = device_combo()
         self.selector.setAccessibleName("当前设备")
@@ -223,6 +225,8 @@ class MainWindow(QMainWindow):
         self.sidebar = GlassCard(content=side_content)
         self.sidebar.setObjectName("sidebar")
         self.sidebar.setFixedWidth(202)
+        bus.theme_changed.connect(self._sync_icons)
+        self._sync_icons()
 
         self.log_split = GlassSplitter(Qt.Orientation.Vertical)
         self.log_split.setChildrenCollapsible(True)
@@ -232,20 +236,12 @@ class MainWindow(QMainWindow):
         self.log_split.setStretchFactor(0, 5)
         self.log_split.setStretchFactor(1, 1)
 
-        right = QWidget()
-        right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(0, 10, 0, 0)
-        right_layout.setSpacing(0)
-        right_layout.addWidget(self.log_split)
-
-        root = QWidget()
-        layout = QVBoxLayout(root)
-        layout.setContentsMargins(0, 0, 12, 0)
-        layout.setSpacing(14)
-        row = QHBoxLayout()
-        row.addWidget(self.sidebar)
-        row.addWidget(right, 1)
-        layout.addLayout(row)
+        root = MistWindow()
+        layout = QHBoxLayout(root)
+        layout.setContentsMargins(10, 10, 10, 4)
+        layout.setSpacing(12)
+        layout.addWidget(self.sidebar)
+        layout.addWidget(self.log_split, 1)
         self.setCentralWidget(root)
 
         QShortcut(QKeySequence.StandardKey.Quit, self, activated=self.close)
@@ -273,6 +269,12 @@ class MainWindow(QMainWindow):
         self.nav.setEnabled(not active)
         self.selector.setEnabled(not active and bool(self.selector.count()))
         self.stack.setEnabled(not active)
+
+    def _sync_icons(self):
+        for i, (label, _) in enumerate(PAGES):
+            self.nav.item(i).setIcon(icon(label))
+        self.theme_button.setIcon(icon("主题"))
+        self.log_button.setIcon(icon("日志"))
 
     def _side_buttons(self):
         layout = QVBoxLayout()
