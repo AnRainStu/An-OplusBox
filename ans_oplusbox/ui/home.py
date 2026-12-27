@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import subprocess
 from pathlib import Path
 
 from PySide6.QtWidgets import (
@@ -14,18 +12,17 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMessageBox,
-    QVBoxLayout,
     QWidget,
 )
 
 from ..core import device as dev
 from ..core import flash, tools
-from .base import Page, bus, button, device_combo, group, muted, row, run_bg, state
+from .base import Page, bus, button, group, muted, row, run_bg, state
 
 
 class HomePage(Page):
     title = "主页"
-    subtitle = "选择设备，查看信息，执行快捷操作；投屏使用 scrcpy。"
+    subtitle = ""
 
     def __init__(self):
         super().__init__()
@@ -36,7 +33,6 @@ class HomePage(Page):
         info_row.addLayout(self.info_right, 1)
         self.info_box = group("设备信息", info_row)
 
-        self.body.addWidget(group("设备", self._device_row()))
         self.body.addWidget(self.info_box)
         self.body.addWidget(group("快捷操作", self._quick_grid()))
         self.body.addWidget(group("工具", self._tools_row()))
@@ -44,14 +40,6 @@ class HomePage(Page):
 
         state.changed.connect(self.refresh_info)
         self.refresh_info()
-
-    def _device_row(self):
-        layout = QVBoxLayout()
-        combo = device_combo()
-        layout.addLayout(
-            row(QLabel("当前设备"), combo, button("刷新", self._refresh_devices))
-        )
-        return layout
 
     def _quick_grid(self):
         grid = QGridLayout()
@@ -78,7 +66,7 @@ class HomePage(Page):
             button("安装 / 更新 platform-tools", self._install_tools), 0, 0
         )
         layout.addWidget(button("无线调试", self._wireless), 0, 1)
-        layout.addWidget(button("投屏（scrcpy）", self._scrcpy, accent=True), 0, 2)
+        layout.addWidget(button("刷新设备", self._refresh_devices), 0, 2)
 
         keys = QWidget()
         key_row = QHBoxLayout(keys)
@@ -92,15 +80,7 @@ class HomePage(Page):
             key_row.addWidget(
                 button(label, lambda _=False, n=name: self._key(n), tip=tip)
             )
-        layout.addWidget(keys, 1, 2)
-
-        self.quality = QComboBox()
-        self.quality.addItems(
-            ["投屏画质：默认", "投屏画质：流畅 1024p30", "投屏画质：高清 1080p60"]
-        )
-        self.sound = QCheckBox("投屏带声音")
-        layout.addWidget(self.quality, 1, 0)
-        layout.addWidget(self.sound, 1, 1)
+        layout.addWidget(keys, 1, 0, 1, 3)
         self.tool_hint = muted("")
         layout.addWidget(self.tool_hint, 2, 0, 1, 3)
         self._update_hint()
@@ -109,7 +89,10 @@ class HomePage(Page):
     # ---------- 动作 ----------
 
     def _refresh_devices(self):
-        state.refresh()
+        run_bg(
+            lambda _: dev.all_devices(),
+            lambda result: state.apply(result) if self.isEnabled() else None,
+        )
 
     def _reboot(self, target: str):
         device = state.current()
@@ -134,14 +117,18 @@ class HomePage(Page):
                 raise RuntimeError("读不到当前槽位（只有 A/B 分区设备才有）")
             return slot
 
-        run_bg(read_slot, on_ok=self._confirm_slot_switch)
+        run_bg(
+            read_slot, on_ok=lambda slot: self._confirm_slot_switch(slot, device.serial)
+        )
 
-    def _confirm_slot_switch(self, slot: str):
+    def _confirm_slot_switch(self, slot: str, serial: str):
+        if not self.isVisible() or not self.isEnabled() or state.serial != serial:
+            return
         target = "b" if slot == "a" else "a"
         first = QMessageBox.question(
             self,
             "切换启动槽位",
-            f"当前槽位 {slot}。\n\n切换会重启手机到 fastboot 并修改活动槽位，继续吗？",
+            f"设备 {serial}，当前槽位 {slot}。\n\n切换会重启手机到 fastboot 并修改活动槽位，继续吗？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -155,10 +142,15 @@ class HomePage(Page):
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
-        if second != QMessageBox.StandardButton.Yes:
+        if second != QMessageBox.StandardButton.Yes or state.serial != serial:
             return
         bus.log.emit(f"切换启动槽位 {slot} → {target}，正在进入 fastboot…")
-        run_bg(lambda log: flash.set_active_slot(target, log))
+        bus.writing.emit(True)
+
+        def finish(_):
+            bus.writing.emit(False)
+
+        run_bg(lambda log: flash.set_active_slot(target, log, serial), finish, finish)
 
     def _wireless(self):
         device = state.current_adb()
@@ -173,7 +165,7 @@ class HomePage(Page):
             tools.install_platform_tools(log)
 
         def done(_):
-            state.refresh()
+            self._refresh_devices()
             self._update_hint()
             bus.progress_done.emit()
             bus.toast.emit("platform-tools 已安装", "ok")
@@ -183,52 +175,6 @@ class HomePage(Page):
             bus.toast.emit(f"安装 platform-tools 失败：{message}", "bad")
 
         run_bg(work, on_ok=done, on_fail=failed)
-
-    def _scrcpy(self):
-        device = state.current_adb()
-        if not device:
-            bus.log.emit("✗ 没有 ADB 设备，无法投屏")
-            return
-        path = tools.scrcpy()
-        if path:
-            self._launch_scrcpy(path, device.serial)
-            return
-        bus.log.emit("未安装 scrcpy，正在自动下载（首次约 17 MB）…")
-        bus.progress.emit(0, 0, "下载 scrcpy")
-
-        def installed(path):
-            bus.progress_done.emit()
-            bus.toast.emit("scrcpy 已安装，正在启动投屏", "ok")
-            self._launch_scrcpy(path, device.serial)
-
-        def failed(message):
-            bus.progress_done.emit()
-            bus.log.emit(f"✗ scrcpy 安装失败：{message}")
-            bus.toast.emit(f"scrcpy 安装失败：{message}", "bad")
-
-        run_bg(tools.ensure_scrcpy, on_ok=installed, on_fail=failed)
-
-    def _launch_scrcpy(self, path: str, serial: str):
-        cmd = [path, "-s", serial, "--stay-awake"]
-        quality = self.quality.currentIndex()
-        if quality == 1:
-            cmd += ["--max-size=1024", "--max-fps=30"]
-        elif quality == 2:
-            cmd += ["--max-size=1920", "--max-fps=60"]
-        if self.sound.isChecked():
-            cmd += ["--audio-codec=aac", "--audio-source=playback"]
-        env = os.environ.copy()
-        env["ADB"] = tools.adb()
-        env["PATH"] = os.pathsep.join(
-            [str(Path(tools.adb()).parent), env.get("PATH", "")]
-        )
-        try:
-            subprocess.Popen(cmd, env=env)
-        except OSError as exc:
-            bus.log.emit(f"✗ scrcpy 启动失败：{exc}")
-            return
-        bus.log.emit("$ " + " ".join(cmd))
-        self._update_hint()
 
     # ---------- 展示 ----------
 
@@ -241,14 +187,18 @@ class HomePage(Page):
         self._clear_info()
         if not device:
             self.info_left.addRow(
-                muted("没有设备。请连接手机并打开 USB 调试，或在 fastboot 模式下连接。")
+                muted(
+                    "请在侧栏选择目标设备。"
+                    if state.devices
+                    else "请连接手机并打开 USB 调试，或在 Fastboot 模式下连接。"
+                )
             )
             self._update_hint()
             return
         self.info_left.addRow(QLabel(f"读取 {device.serial} …"))
         run_bg(
             lambda log: dev.device_info(device),
-            on_ok=lambda info: self._fill_info(info),
+            on_ok=lambda info: self._fill_info(info) if key == self._info_key else None,
         )
 
     def _clear_info(self):
@@ -260,7 +210,9 @@ class HomePage(Page):
         self._clear_info()
         for index, (key, value) in enumerate(info.items()):
             form = self.info_left if index % 2 == 0 else self.info_right
-            form.addRow(QLabel(f"{key}："), QLabel(value or "-"))
+            label = QLabel(value or "-")
+            label.setWordWrap(True)
+            form.addRow(QLabel(f"{key}："), label)
         self._update_hint()
 
     def _update_hint(self):
@@ -270,7 +222,83 @@ class HomePage(Page):
         if not tools.which("fastboot"):
             missing.append("fastboot")
         if not tools.which("scrcpy"):
-            missing.append("scrcpy（点投屏自动安装）")
+            missing.append("scrcpy")
         self.tool_hint.setText(
             "缺少：" + "、".join(missing) if missing else "工具就绪。"
         )
+
+
+class MirrorPage(Page):
+    title = "投屏"
+    subtitle = "选择已授权的 ADB 设备。画面会在独立窗口中打开，可用鼠标和键盘操作手机。"
+
+    def __init__(self):
+        super().__init__()
+        self.quality = QComboBox()
+        self.quality.addItems(
+            ["原始分辨率", "流畅 · 长边 1024 / 30 帧", "高清 · 长边 1920 / 60 帧"]
+        )
+        self.sound = QCheckBox("转发设备声音")
+        self.body.addWidget(group("画面与声音", row(self.quality, self.sound)))
+        self.status = muted("连接后点击开始投屏。")
+        self.start = button("开始投屏", self.toggle, accent=True)
+        self.body.addLayout(row(self.start, self.status))
+        self.body.addStretch(1)
+        from PySide6.QtCore import QProcess
+
+        self.process = QProcess(self)
+        self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.process.readyReadStandardOutput.connect(self.output)
+        self.process.finished.connect(self.finished)
+        self.process.errorOccurred.connect(self.failed)
+
+    def output(self):
+        bus.log.emit(
+            bytes(self.process.readAllStandardOutput()).decode(errors="replace").strip()
+        )
+
+    def finished(self, code, *_):
+        self.start.setText("开始投屏")
+        self.status.setText("投屏已结束。" if not code else "投屏中断，请查看日志。")
+
+    def failed(self, *_):
+        self.start.setText("开始投屏")
+        self.status.setText(self.process.errorString())
+
+    def toggle(self):
+        from PySide6.QtCore import QProcess, QProcessEnvironment
+
+        if self.process.state() != QProcess.ProcessState.NotRunning:
+            self.process.terminate()
+            return
+        device = state.current_adb()
+        path = tools.scrcpy()
+        if not device or not path:
+            self.status.setText(
+                "请选择已授权的 ADB 设备。"
+                if not device
+                else "缺少 scrcpy，请使用完整免安装包。"
+            )
+            return
+        args = ["-s", device.serial, "--stay-awake"]
+        if self.quality.currentIndex():
+            size, fps = (1024, 30) if self.quality.currentIndex() == 1 else (1920, 60)
+            args.extend([f"--max-size={size}", f"--max-fps={fps}"])
+        args.extend(
+            ["--audio-codec=aac", "--audio-source=playback"]
+            if self.sound.isChecked()
+            else ["--no-audio"]
+        )
+        env = QProcessEnvironment.systemEnvironment()
+        adb = tools.which("adb")
+        if not adb:
+            self.status.setText("缺少 adb，请使用完整免安装包。")
+            return
+        env.insert("ADB", adb)
+        server = Path(path).resolve().with_name("scrcpy-server")
+        if server.is_file():
+            env.insert("SCRCPY_SERVER_PATH", str(server))
+        self.process.setProcessEnvironment(env)
+        self.status.setText(f"投屏设备：{device.serial}")
+        self.start.setText("停止投屏")
+        self.process.start(path, args)

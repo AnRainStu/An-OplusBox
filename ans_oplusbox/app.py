@@ -1,4 +1,4 @@
-"""应用入口与主窗口（液态玻璃布局）。"""
+"""应用入口与桌面工作区。"""
 
 from __future__ import annotations
 
@@ -8,11 +8,12 @@ from PySide6.QtCore import (
     QByteArray,
     QEasingCurve,
     QPropertyAnimation,
+    QSize,
     Qt,
     QTimer,
     QVariantAnimation,
 )
-from PySide6.QtGui import QFont, QGuiApplication, QKeySequence, QShortcut
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QGraphicsOpacityEffect,
@@ -31,10 +32,11 @@ from .core.notify import notify
 from .ui.about import AboutPage
 from .ui.apps import AppsPage
 from .ui.backup import BackupPage
-from .ui.base import LogView, bus, busy, button, start_polling, state
+from .ui.base import LogView, bus, busy, button, device_combo, start_polling, state
 from .ui.files import FilesPage
 from .ui.flash import FlashPage
-from .ui.home import HomePage
+from .ui.home import HomePage, MirrorPage
+from .ui.icons import icon
 from .ui.root import RootPage
 from .ui.theme import (
     ANIMATIONS_ENABLED,
@@ -42,17 +44,19 @@ from .ui.theme import (
     FlashProgressBar,
     GlassCard,
     GlassNav,
-    GlassRoot,
     GlassSplitter,
     apply_theme,
     is_dark,
     resolve_dark,
 )
 from .ui.unpack import UnpackPage
+from .ui.visual import EdlPage
 
 PAGES = [
     ("主页", HomePage),
-    ("OPlus 刷机", FlashPage),
+    ("刷机", FlashPage),
+    ("EDL 刷写", EdlPage),
+    ("投屏", MirrorPage),
     ("Root 修补", RootPage),
     ("应用管理", AppsPage),
     ("文件管理", FilesPage),
@@ -127,10 +131,16 @@ class Toast(QLabel):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, *, poll=True):
         super().__init__()
         self.setWindowTitle(f"{APP_NAME} {__version__}")
-        self.resize(1180, 820)
+        self.resize(
+            QSize(1180, 820).boundedTo(
+                self.screen().availableGeometry().size() - QSize(32, 64)
+            )
+        )
+        self.writing = False
+        self.setWindowIcon(icon("logo"))
         saved_geometry = config.get("window_geometry")
         if saved_geometry:
             try:
@@ -143,19 +153,29 @@ class MainWindow(QMainWindow):
         self._log_sized = False
 
         self.nav = GlassNav()
+        self.nav.setIconSize(QSize(20, 20))
         self.stack = AnimatedStack()
         for label, page_cls in PAGES:
             self.nav.addItem(label)
+            item = self.nav.item(self.nav.count() - 1)
+            item.setIcon(icon(label))
+            item.setSizeHint(QSize(124, max(36, self.fontMetrics().height() + 16)))
             self.stack.addWidget(page_cls())
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.nav.setCurrentRow(0)
 
-        title = QLabel(f"<b>{APP_NAME}</b>")
-        title.setTextFormat(Qt.TextFormat.RichText)
-        title.setContentsMargins(8, 4, 0, 0)
+        title = QLabel("OPlusBox")
+        title.setObjectName("brand")
+        mark = QLabel()
+        mark.setPixmap(icon("logo").pixmap(32, 32))
+        brand = QHBoxLayout()
+        brand.addWidget(mark)
+        brand.addWidget(title, 1)
         self.device_chip = QLabel("未连接设备")
         self.device_chip.setObjectName("deviceChip")
-        self.device_chip.setContentsMargins(8, 0, 0, 6)
+        self.device_chip.setWordWrap(True)
+        self.device_chip.setTextFormat(Qt.TextFormat.PlainText)
+        self.device_chip.hide()
 
         self.log = LogView()
         self.log.setMinimumHeight(0)
@@ -193,12 +213,16 @@ class MainWindow(QMainWindow):
         log_layout.addWidget(self.log, 1)
 
         side_content = QVBoxLayout()
-        side_content.addWidget(title)
+        side_content.addLayout(brand)
+        self.selector = device_combo()
+        self.selector.setAccessibleName("当前设备")
+        side_content.addWidget(self.selector)
         side_content.addWidget(self.device_chip)
         side_content.addWidget(self.nav, 1)
         side_content.addLayout(self._side_buttons())
-        sidebar = GlassCard(content=side_content, interactive=False, shadow=False)
-        sidebar.setFixedWidth(214)
+        self.sidebar = GlassCard(content=side_content)
+        self.sidebar.setObjectName("sidebar")
+        self.sidebar.setFixedWidth(202)
 
         self.log_split = GlassSplitter(Qt.Orientation.Vertical)
         self.log_split.setChildrenCollapsible(True)
@@ -210,36 +234,45 @@ class MainWindow(QMainWindow):
 
         right = QWidget()
         right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setContentsMargins(0, 10, 0, 0)
         right_layout.setSpacing(0)
         right_layout.addWidget(self.log_split)
 
-        root = GlassRoot()
+        root = QWidget()
         layout = QVBoxLayout(root)
-        layout.setContentsMargins(16, 16, 16, 10)
+        layout.setContentsMargins(0, 0, 12, 0)
         layout.setSpacing(14)
         row = QHBoxLayout()
-        row.addWidget(sidebar)
+        row.addWidget(self.sidebar)
         row.addWidget(right, 1)
         layout.addLayout(row)
         self.setCentralWidget(root)
 
         QShortcut(QKeySequence.StandardKey.Quit, self, activated=self.close)
-        self.statusBar().showMessage("扫描设备…")
+        self._update_status()
+        self.stack.currentChanged.connect(self._update_status)
         state.changed.connect(self._update_status)
         bus.progress.connect(self._on_progress)
         bus.progress_done.connect(self._hide_regular_progress)
         bus.flash_progress.connect(self._on_flash_progress)
         bus.flash_progress_done.connect(self._on_flash_progress_done)
+        bus.writing.connect(self._lock_write)
         bus.toast.connect(self._show_toast)
         self.toast = Toast(self.centralWidget())
-        start_polling(self)
+        if poll:
+            start_polling(self)
         self._sync_theme_button()
 
         self._theme_timer = QTimer(self)
         self._theme_timer.setInterval(5000)
         self._theme_timer.timeout.connect(self._sync_auto_theme)
         self._theme_timer.start()
+
+    def _lock_write(self, active):
+        self.writing = active
+        self.nav.setEnabled(not active)
+        self.selector.setEnabled(not active and bool(self.selector.count()))
+        self.stack.setEnabled(not active)
 
     def _side_buttons(self):
         layout = QVBoxLayout()
@@ -299,12 +332,11 @@ class MainWindow(QMainWindow):
         bus.theme_changed.emit()
 
     def _toggle_log(self):
-        target = 0 if self._log_visible else LOG_HEIGHT
+        total = sum(self.log_split.sizes()) or self.log_split.height()
+        target = 0 if self._log_visible else min(LOG_HEIGHT, total // 5)
         self._log_visible = not self._log_visible
         self.log_button.setText("日志" if self._log_visible else "日志＋")
         if not ANIMATIONS_ENABLED:
-            sizes = self.log_split.sizes()
-            total = sum(sizes) or self.log_split.height()
             self.log_split.setSizes([total - target, target])
             return
         if self._log_animation:
@@ -312,16 +344,15 @@ class MainWindow(QMainWindow):
                 self._log_animation.stop()
             except RuntimeError:
                 pass
-        start = self.log.height()
+        start = self.log_split.sizes()[1]
         animation = QVariantAnimation(self)
         animation.setDuration(220)
         animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
         animation.setStartValue(start)
         animation.setEndValue(target)
         animation.valueChanged.connect(
-            lambda value: self.log.setFixedHeight(int(value))
+            lambda value: self.log_split.setSizes([total - int(value), int(value)])
         )
-        animation.finished.connect(lambda: self.log.setFixedHeight(target))
         animation.finished.connect(animation.deleteLater)
         self._log_animation = animation
         animation.start()
@@ -331,9 +362,10 @@ class MainWindow(QMainWindow):
         saved = config.get("log_sizes")
         if isinstance(saved, list) and len(saved) == 2 and sum(saved) > 100:
             self.log_split.setSizes([int(saved[0]), int(saved[1])])
+            self._log_visible = bool(saved[1])
             return
-        if total > LOG_HEIGHT + 120:
-            self.log_split.setSizes([total - LOG_HEIGHT, LOG_HEIGHT])
+        height = min(LOG_HEIGHT, total // 5)
+        self.log_split.setSizes([total - height, height])
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -354,6 +386,10 @@ class MainWindow(QMainWindow):
         animation.start()
 
     def closeEvent(self, event):
+        if self.writing:
+            event.ignore()
+            bus.toast.emit("操作进行中，完成后再退出。", "warn")
+            return
         try:
             config.set(
                 "window_geometry", bytes(self.saveGeometry().toBase64()).decode()
@@ -440,13 +476,31 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        if hasattr(self, "sidebar"):
+            self.sidebar.setFixedWidth(176 if self.width() < 980 else 202)
         if hasattr(self, "toast"):
             self.toast._place()
 
     def _update_status(self):
-        if not state.devices:
+        edl = isinstance(self.stack.currentWidget(), EdlPage)
+        self.selector.setVisible(not edl)
+        if edl:
+            self.device_chip.setText("9008 · 在右侧选择设备")
+            self.device_chip.show()
+            self.statusBar().showMessage(
+                "EDL 使用独立的 9008 序列号。ADB 与 Fastboot 设备不会参与写入。"
+            )
+            return
+        self.device_chip.setVisible(bool(state.devices))
+        if not state.current():
             self.statusBar().showMessage("没有检测到设备（USB 调试或 fastboot 模式）")
-            self.device_chip.setText("未连接设备")
+            self.device_chip.setText(
+                "请选择目标设备" if state.devices else "未连接设备"
+            )
+            if state.devices:
+                self.statusBar().showMessage(
+                    f"{len(state.devices)} 台设备 · 请在侧栏选择目标"
+                )
             return
         current = state.current()
         mode = (
@@ -454,7 +508,12 @@ class MainWindow(QMainWindow):
             if current.mode == "fastboot" and current.state
             else current.mode
         )
-        self.device_chip.setText(f"{current.model or current.serial} · {mode}")
+        detail = (
+            current.serial
+            if self.selector.currentText() != current.serial
+            else current.model
+        )
+        self.device_chip.setText(f"{detail} · {mode}" if detail else mode)
         label = current.label if current else f"{len(state.devices)} 台设备"
         self.statusBar().showMessage(f"设备：{label}")
 
@@ -465,7 +524,6 @@ def main() -> int:
     app.setApplicationDisplayName(APP_NAME)
     app.setApplicationVersion(__version__)
     app.setOrganizationName("An")
-    app.setFont(QFont(app.font().family(), 10))
     apply_theme(app, config.get("theme", "auto"))
     window = MainWindow()
     window.show()

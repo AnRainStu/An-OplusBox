@@ -489,7 +489,7 @@ class AppsInstallTest(unittest.TestCase):
             apps.install("t", Path("/tmp/app.apk"), log=lambda _: None)
 
         names = [call[0] for call in calls]
-        self.assertEqual(names[0][:2], ("push", "/tmp/app.apk"))
+        self.assertEqual(names[0][:2], ("push", str(Path("/tmp/app.apk"))))
         self.assertEqual(names[1][:3], ("shell", "pm", "install"))
         self.assertEqual(names[2][:3], ("shell", "rm", "-f"))
         self.assertTrue(all(timeout for _, timeout in calls[:2]))
@@ -616,16 +616,14 @@ class PlatformToolsTest(unittest.TestCase):
             self.assertTrue(
                 tools.platform_tools_url().endswith("platform-tools-latest-windows.zip")
             )
-            self.assertEqual(tools._scrcpy_asset(), "win64")
             self.assertEqual(tools.ksud_host_tag(), "x86_64-pc-windows-gnu")
 
         with (
             patch.object(tools.sys, "platform", "win32"),
             patch.object(tools.platform, "machine", return_value="ARM64"),
+            self.assertRaises(RuntimeError),
         ):
-            self.assertEqual(tools._scrcpy_asset(), "winarm64")
-            with self.assertRaises(RuntimeError):
-                tools.ksud_host_tag()
+            tools.ksud_host_tag()
 
 
 class FlashPlanTest(unittest.TestCase):

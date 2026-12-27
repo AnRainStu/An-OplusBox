@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 
 from ..core import device as dev
 from ..core.logs import classify
-from .theme import AnimatedButton, GlassCard, current
+from .theme import GlassCard, current
 
 
 class Bus(QObject):
@@ -27,6 +27,7 @@ class Bus(QObject):
     progress_done = Signal()
     flash_progress = Signal(object, object, str)
     flash_progress_done = Signal(bool)
+    writing = Signal(bool)
     toast = Signal(str, str)
 
 
@@ -106,6 +107,7 @@ class DeviceState(QObject):
         super().__init__()
         self.devices: list[dev.Device] = []
         self.serial: str | None = None
+        self.last_target: str | None = None
 
     def current(self) -> dev.Device | None:
         return next((d for d in self.devices if d.serial == self.serial), None)
@@ -114,15 +116,17 @@ class DeviceState(QObject):
         current = self.current()
         if current and current.mode == "adb" and current.state == "device":
             return current
-        return next(
-            (d for d in self.devices if d.mode == "adb" and d.state == "device"), None
-        )
+        return None
 
-    def refresh(self) -> None:
-        devices = dev.all_devices()
-        serial = self.serial
-        if serial not in [d.serial for d in devices]:
-            serial = devices[0].serial if devices else None
+    def apply(self, devices) -> None:
+        serial = self.serial or self.last_target
+        if not serial and len(devices) == 1:
+            serial = devices[0].serial
+        self.last_target = serial
+        if sum(d.serial == serial for d in devices) != 1:
+            serial = None
+        if (self.devices, self.serial) == (devices, serial):
+            return
         self.devices, self.serial = devices, serial
         self.changed.emit()
 
@@ -135,14 +139,13 @@ def start_polling(parent: QObject) -> None:
     timer.setInterval(4000)
 
     def tick():
+        if getattr(parent, "writing", False):
+            return
         run_bg(lambda log: dev.all_devices(), on_ok=_apply)
 
     def _apply(devices):
-        serial = state.serial
-        if serial not in [d.serial for d in devices]:
-            serial = devices[0].serial if devices else None
-        state.devices, state.serial = devices, serial
-        state.changed.emit()
+        if not getattr(parent, "writing", False):
+            state.apply(devices)
 
     timer.timeout.connect(tick)
     timer.start()
@@ -193,13 +196,13 @@ class Page(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         scroll.viewport().setAutoFillBackground(False)
         inner = QWidget()
         inner.setObjectName("page")
         self.body = QVBoxLayout(inner)
-        self.body.setContentsMargins(20, 14, 20, 16)
-        self.body.setSpacing(10)
+        self.body.setContentsMargins(12, 8, 12, 12)
+        self.body.setSpacing(12)
         scroll.setWidget(inner)
         outer.addWidget(scroll)
         if self.title:
@@ -216,7 +219,7 @@ class Page(QWidget):
 def button(
     text: str, on_click=None, tip: str = "", accent: bool = False, flat: bool = False
 ) -> QPushButton:
-    btn = AnimatedButton(text)
+    btn = QPushButton(text)
     if accent:
         btn.setProperty("accent", True)
     if flat:
@@ -249,27 +252,42 @@ class DeviceCombo(QComboBox):
 
     def __init__(self):
         super().__init__()
-        self.setMinimumWidth(320)
+        self.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.setMinimumContentsLength(8)
+        self.setPlaceholderText("未连接设备")
         self.fill()
         state.changed.connect(self.fill)
         self.currentIndexChanged.connect(self.pick)
 
     def fill(self):
-        if self.count() >= 0:
-            pass
         current = state.serial
         self.blockSignals(True)
         self.clear()
+        self.setPlaceholderText("选择设备" if state.devices else "未连接设备")
         for item in state.devices:
-            self.addItem(f"{item.label}", item.serial)
+            if sum(d.serial == item.serial for d in state.devices) == 1:
+                self.addItem(
+                    item.serial
+                    if len(state.devices) > 1
+                    else item.model or item.serial,
+                    item.serial,
+                )
+                self.setItemData(
+                    self.count() - 1, item.label, Qt.ItemDataRole.ToolTipRole
+                )
         index = self.findData(current)
-        self.setCurrentIndex(max(index, 0))
+        self.setCurrentIndex(index)
+        self.setToolTip(state.current().label if state.current() else "选择目标设备")
         self.blockSignals(False)
-        self.setEnabled(bool(state.devices))
+        self.setEnabled(bool(self.count()))
 
     def pick(self, index: int):
-        if index >= 0:
+        if index >= 0 and state.serial != self.itemData(index):
             state.serial = self.itemData(index)
+            state.last_target = state.serial
+            state.changed.emit()
 
 
 def device_combo() -> QComboBox:

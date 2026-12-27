@@ -16,17 +16,26 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install
-        run: pip install . pyinstaller
+        run: pip install . pyinstaller pillow
+      - name: Run tests
+        run: python -m unittest discover -s tests
       - name: Build
-        run: pyinstaller --noconfirm --windowed --name AnsOPlusBox --paths . packaging/entry.py
-      - name: Bundle platform-tools
+        run: pyinstaller --noconfirm --windowed --icon packaging/icon.png --name AnsOPlusBox --paths . packaging/entry.py
+      - name: Bundle offline tools
         run: python packaging/fetch_platform_tools.py dist/AnsOPlusBox
+      - name: Test packaged application without USB
+        run: |
+          $proc = Start-Process dist/AnsOPlusBox/AnsOPlusBox.exe -ArgumentList "--smoke-test" -Wait -PassThru
+          exit $proc.ExitCode
+        timeout-minutes: 2
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -40,6 +49,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
+          prerelease: ${{ contains(inputs.release_tag || github.ref_name, '-rc.') }}
           files: dist/AnsOPlusBox.zip
           overwrite_files: true
         env:

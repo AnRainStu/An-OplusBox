@@ -18,12 +18,11 @@ class AboutPage(Page):
         super().__init__()
         text = QLabel(
             f"<h3>{APP_NAME} {__version__}</h3>"
-            "<p>面向 OPlus（OPPO / 一加 / realme）的刷机与玩机工具箱，运行于 Windows、Linux 与 macOS。</p>"
+            "<p>支持 OPlus 线刷、小米可视刷写、Super 元数据修复和高通 EDL 选区写入。新刷写功能处于预览阶段。</p>"
             "<p>功能与交互参考 <a href='https://github.com/Smart-Paocai/VioletToolBox'>紫罗兰工具箱 VioletToolBox</a>"
             "（GPL-3.0 开源工具）。本项目为独立 Python 实现，不包含其代码。</p>"
             "<p>License: GPL-3.0-only</p>"
-            "<p>脱机修补使用 KernelSU 官方 <code>ksud</code>；镜像解析为纯 Python 实现；"
-            "投屏使用 scrcpy。</p>"
+            "<p>投屏使用 scrcpy，EDL 使用 Qualcomm QDL。脱机修补使用 ksud，FinaSU 需手动匹配 ARM64 KMI。</p>"
         )
         text.setWordWrap(True)
         text.setOpenExternalLinks(True)
@@ -35,16 +34,19 @@ class AboutPage(Page):
             f"工具目录：{tools.BIN_DIR}<br>"
             f"adb：{tools.which('adb') or '未找到'}<br>"
             f"fastboot：{tools.which('fastboot') or '未找到'}<br>"
-            f"scrcpy：{tools.which('scrcpy') or '未找到'}"
+            f"scrcpy：{tools.which('scrcpy') or '未找到'}<br>"
+            f"QDL：{tools.which('qdl') or '未找到'}<br>"
+            f"ksud：{tools.which('ksud') or '未找到'}"
         )
         paths.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        paths.setWordWrap(True)
         self.body.addWidget(group("工具", paths))
 
         row = QHBoxLayout()
         row.addWidget(
             button(
                 "安装 / 更新 platform-tools",
-                lambda: run_bg(tools.install_platform_tools),
+                lambda: self._install(tools.install_platform_tools, "platform-tools"),
             )
         )
         row.addWidget(

@@ -1,49 +1,42 @@
-"""液态玻璃主题：配色令牌、深色模式、动画与全局 QSS。"""
+"""桌面主题：配色令牌、深色模式、动画与全局 QSS。"""
 
 from __future__ import annotations
 
-import math
 import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 
 from PySide6.QtCore import (
     QEasingCurve,
-    QEvent,
     QPointF,
     QPropertyAnimation,
     QRectF,
     Qt,
-    QTimer,
     QVariantAnimation,
 )
 from PySide6.QtGui import (
     QColor,
-    QCursor,
     QImage,
     QLinearGradient,
     QPainter,
     QPainterPath,
     QPalette,
     QPen,
-    QRadialGradient,
 )
 from PySide6.QtWidgets import (
     QFrame,
-    QGraphicsDropShadowEffect,
     QGraphicsOpacityEffect,
     QLabel,
     QLayout,
     QListWidget,
     QProgressBar,
-    QPushButton,
     QSplitter,
     QSplitterHandle,
     QStackedWidget,
     QVBoxLayout,
-    QWidget,
 )
 
 ANIMATIONS_ENABLED = os.environ.get("AN_OPLUSBOX_NO_ANIMATION", "").lower() not in {
@@ -52,7 +45,7 @@ ANIMATIONS_ENABLED = os.environ.get("AN_OPLUSBOX_NO_ANIMATION", "").lower() not 
     "yes",
 }
 
-ACCENT = "#0a84ff"
+ACCENT = "#bc3020"
 
 
 class FlashProgressBar(QProgressBar):
@@ -145,46 +138,28 @@ class FlashProgressBar(QProgressBar):
 
 LIGHT = {
     "dark": "0",
-    "bg0": "#edf2fc",
-    "bg1": "#e8eefa",
-    "bg2": "#f5eefb",
-    "window": "#eef2fa",
-    "text": "#15171c",
-    "muted": "#616b7d",
-    "blobs": (
-        (110, 168, 255, 120),
-        (190, 150, 255, 115),
-        (255, 150, 200, 95),
-        (110, 220, 205, 95),
-    ),
-    "card_top": "rgba(255, 255, 255, 205)",
-    "card_bottom": "rgba(255, 255, 255, 145)",
-    "card_border": "rgba(255, 255, 255, 210)",
-    "card_highlight": "rgba(255, 255, 255, 120)",
-    "shadow": (28, 44, 82, 55),
+    "window": "#f7f7f3",
+    "text": "#191a18",
+    "muted": "#575953",
     "button_bg": "rgba(255, 255, 255, 0.62)",
-    "button_border": "rgba(255, 255, 255, 0.92)",
-    "button_hover": "rgba(255, 255, 255, 0.92)",
-    "button_pressed": "rgba(222, 233, 250, 0.96)",
+    "button_border": "#c9cbc3",
+    "button_hover": "#e8e9e3",
+    "button_pressed": "#d9dad4",
     "button_disabled_bg": "rgba(255, 255, 255, 0.28)",
     "button_disabled_text": "rgba(70, 80, 95, 0.42)",
-    "glow": (255, 255, 255, 26),
     "input_bg": "rgba(255, 255, 255, 0.72)",
-    "input_border": "rgba(255, 255, 255, 0.95)",
+    "input_border": "#bfc1b8",
     "input_focus_bg": "rgba(255, 255, 255, 0.9)",
     "input_disabled_bg": "rgba(255, 255, 255, 0.35)",
     "list_bg": "rgba(255, 255, 255, 0.44)",
-    "list_border": "rgba(255, 255, 255, 0.8)",
-    "list_hover": "rgba(255, 255, 255, 0.55)",
-    "list_selected": "rgba(10, 132, 255, 0.15)",
-    "list_selected_text": "#0b57c2",
-    "nav_pill_top": "rgba(255, 255, 255, 236)",
-    "nav_pill_bottom": "rgba(255, 255, 255, 214)",
-    "nav_pill_border": "rgba(255, 255, 255, 240)",
+    "list_border": "#d6d7d0",
+    "list_hover": "#efefe9",
+    "list_selected": "#f8ddd5",
+    "list_selected_text": "#832314",
     "nav_hover": "rgba(255, 255, 255, 90)",
     "nav_text": "#15171c",
-    "nav_text_selected": "#15171c",
-    "log_bg": "rgba(20, 25, 35, 0.78)",
+    "nav_text_selected": "#ffffff",
+    "log_bg": "#1b1d1b",
     "log_text": "#dbe2ee",
     "log_border": "rgba(255, 255, 255, 0.35)",
     "placeholder": "#96a2b6",
@@ -195,7 +170,6 @@ LIGHT = {
     "popup_bg": "rgba(252, 253, 255, 0.98)",
     "popup_border": "#d6ddec",
     "tab_bg": "rgba(255, 255, 255, 0.5)",
-    "tab_selected": "rgba(255, 255, 255, 0.95)",
     "checkbox_bg": "rgba(255, 255, 255, 0.8)",
     "checkbox_border": "rgba(120, 135, 160, 0.55)",
     "toast_bg": "rgba(255, 255, 255, 0.96)",
@@ -203,41 +177,27 @@ LIGHT = {
     "tooltip_bg": "rgba(255, 255, 255, 0.98)",
     "tooltip_border": "#d6ddec",
     "solid_base": "#ffffff",
-    "log_ok": "#2e9e63",
-    "log_bad": "#d94a4a",
-    "log_warn": "#b07a12",
+    "log_ok": "#7ee2a8",
+    "log_bad": "#ff8a8a",
+    "log_warn": "#ffbe5c",
     "bad_text": "#c62828",
     "warn_text": "#a86400",
     "ok_text": "#1c7d3f",
     "info_text": "#0b57c2",
+    "rail": "#ebece6",
 }
 
 DARK = {
     "dark": "1",
-    "bg0": "#0b0f1a",
-    "bg1": "#0e1524",
-    "bg2": "#171227",
-    "window": "#0d1220",
-    "text": "#e8edf7",
-    "muted": "#9aa7bd",
-    "blobs": (
-        (58, 110, 220, 95),
-        (120, 80, 210, 90),
-        (200, 70, 150, 70),
-        (40, 160, 150, 70),
-    ),
-    "card_top": "rgba(255, 255, 255, 0.10)",
-    "card_bottom": "rgba(255, 255, 255, 0.05)",
-    "card_border": "rgba(255, 255, 255, 0.16)",
-    "card_highlight": "rgba(255, 255, 255, 0.06)",
-    "shadow": (0, 0, 0, 120),
+    "window": "#191a18",
+    "text": "#f3f3ee",
+    "muted": "#b5b7ae",
     "button_bg": "rgba(255, 255, 255, 0.08)",
     "button_border": "rgba(255, 255, 255, 0.14)",
     "button_hover": "rgba(255, 255, 255, 0.16)",
     "button_pressed": "rgba(255, 255, 255, 0.22)",
     "button_disabled_bg": "rgba(255, 255, 255, 0.04)",
     "button_disabled_text": "rgba(220, 230, 245, 0.32)",
-    "glow": (255, 255, 255, 22),
     "input_bg": "rgba(255, 255, 255, 0.07)",
     "input_border": "rgba(255, 255, 255, 0.16)",
     "input_focus_bg": "rgba(255, 255, 255, 0.12)",
@@ -245,15 +205,12 @@ DARK = {
     "list_bg": "rgba(255, 255, 255, 0.05)",
     "list_border": "rgba(255, 255, 255, 0.12)",
     "list_hover": "rgba(255, 255, 255, 0.09)",
-    "list_selected": "rgba(10, 132, 255, 0.28)",
-    "list_selected_text": "#cfe4ff",
-    "nav_pill_top": "rgba(255, 255, 255, 0.15)",
-    "nav_pill_bottom": "rgba(255, 255, 255, 0.09)",
-    "nav_pill_border": "rgba(255, 255, 255, 0.18)",
+    "list_selected": "#693126",
+    "list_selected_text": "#ffe9e2",
     "nav_hover": "rgba(255, 255, 255, 0.07)",
-    "nav_text": "#c3cddf",
+    "nav_text": "#dfdfda",
     "nav_text_selected": "#ffffff",
-    "log_bg": "rgba(4, 7, 14, 0.72)",
+    "log_bg": "#10110f",
     "log_text": "#c8d3e6",
     "log_border": "rgba(255, 255, 255, 0.12)",
     "placeholder": "#7f8aa0",
@@ -261,17 +218,16 @@ DARK = {
     "splitter_hover": "rgba(255, 255, 255, 0.22)",
     "scroll": "rgba(190, 205, 230, 0.25)",
     "scroll_hover": "rgba(190, 205, 230, 0.45)",
-    "popup_bg": "rgba(24, 30, 44, 0.98)",
+    "popup_bg": "#242522",
     "popup_border": "rgba(255, 255, 255, 0.14)",
     "tab_bg": "rgba(255, 255, 255, 0.06)",
-    "tab_selected": "rgba(255, 255, 255, 0.16)",
     "checkbox_bg": "rgba(255, 255, 255, 0.09)",
     "checkbox_border": "rgba(255, 255, 255, 0.28)",
     "toast_bg": "rgba(24, 30, 44, 0.96)",
     "toast_border": "rgba(255, 255, 255, 0.18)",
     "tooltip_bg": "rgba(24, 30, 44, 0.98)",
     "tooltip_border": "rgba(255, 255, 255, 0.14)",
-    "solid_base": "#131a29",
+    "solid_base": "#20211f",
     "log_ok": "#7ee2a8",
     "log_bad": "#ff8a8a",
     "log_warn": "#ffbe5c",
@@ -279,6 +235,7 @@ DARK = {
     "warn_text": "#ffbe5c",
     "ok_text": "#7ee2a8",
     "info_text": "#9ecbff",
+    "rail": "#242522",
 }
 
 _RGBA = re.compile(r"rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)")
@@ -334,93 +291,12 @@ def _stop(animation) -> None:
         pass
 
 
-class GlassRoot(QWidget):
-    """窗口根：柔和、缓慢漂移的彩色光斑背景。"""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setObjectName("glassRoot")
-        self._phase = 0.0
-        self._motion_timer = QTimer(self)
-        self._motion_timer.setInterval(50)
-        self._motion_timer.timeout.connect(self._advance)
-        if ANIMATIONS_ENABLED:
-            self._motion_timer.start()
-
-    def _advance(self):
-        if self.window() and self.window().isMinimized():
-            return
-        self._phase = (self._phase + 0.018) % math.tau
-        self.update()
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        if ANIMATIONS_ENABLED:
-            self._motion_timer.start()
-
-    def hideEvent(self, event):
-        self._motion_timer.stop()
-        super().hideEvent(event)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = QRectF(self.rect())
-        base = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        base.setColorAt(0.0, color(current["bg0"]))
-        base.setColorAt(0.55, color(current["bg1"]))
-        base.setColorAt(1.0, color(current["bg2"]))
-        painter.fillRect(rect, base)
-
-        phase = self._phase
-        centers = [
-            (
-                0.12 + math.sin(phase * 0.83) * 0.018,
-                0.08 + math.cos(phase * 0.71) * 0.024,
-            ),
-            (
-                0.92 + math.cos(phase * 0.57) * 0.022,
-                0.12 + math.sin(phase * 0.69) * 0.020,
-            ),
-            (
-                0.75 + math.sin(phase * 0.46) * 0.025,
-                0.92 + math.cos(phase * 0.61) * 0.018,
-            ),
-            (
-                0.08 + math.cos(phase * 0.74) * 0.020,
-                0.95 + math.sin(phase * 0.52) * 0.022,
-            ),
-        ]
-        size = max(rect.width(), rect.height())
-        for (fx, fy), blob in zip(centers, current["blobs"]):
-            r, g, b, alpha = blob
-            radius = size * 0.34
-            center = QPointF(rect.width() * fx, rect.height() * fy)
-            grad = QRadialGradient(center, radius)
-            grad.setColorAt(0.0, QColor(r, g, b, alpha))
-            grad.setColorAt(1.0, QColor(r, g, b, 0))
-            painter.setBrush(grad)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawEllipse(center, radius, radius)
-
-
 class GlassCard(QFrame):
-    """半透明玻璃卡片：渐变填充、白色高光边、投影与悬浮高光。"""
-
-    def __init__(
-        self,
-        title: str | None = None,
-        content=None,
-        parent=None,
-        interactive: bool = True,
-        shadow: bool = True,
-    ):
+    def __init__(self, title=None, content=None, parent=None):
         super().__init__(parent)
-        self.setObjectName("glassCard")
-        self._interactive = interactive
-        self._shadow = None
+        self.setObjectName("section")
         self.body = QVBoxLayout(self)
-        self.body.setContentsMargins(14, 11, 14, 13)
+        self.body.setContentsMargins(10, 8, 10, 8)
         self.body.setSpacing(7)
         if title:
             label = QLabel(title)
@@ -431,155 +307,6 @@ class GlassCard(QFrame):
                 self.body.addLayout(content)
             else:
                 self.body.addWidget(content)
-
-        self._hover_level = 0.0
-        self._filtered = set()
-        self._hover_animation = None
-        if shadow:
-            self._shadow = QGraphicsDropShadowEffect(self)
-            self._shadow.setBlurRadius(32)
-            self._shadow.setOffset(0, 10)
-            self._shadow.setColor(QColor(*current["shadow"]))
-            self.setGraphicsEffect(self._shadow)
-        if interactive:
-            self._install_hover_filters()
-
-    def _install_hover_filters(self):
-        for widget in [self, *self.findChildren(QWidget)]:
-            if widget not in self._filtered:
-                widget.installEventFilter(self)
-                self._filtered.add(widget)
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self._install_hover_filters()
-
-    def _set_hover_level(self, value):
-        # 只改填充亮度：动画投影会让整块卡片看起来在“抖”
-        self._hover_level = float(value)
-        self.update()
-
-    def _animate_hover(self, target: float):
-        if not self._interactive:
-            return
-        if not ANIMATIONS_ENABLED:
-            self._set_hover_level(target)
-            return
-        if abs(self._hover_level - target) < 0.01:
-            return
-        if self._hover_animation:
-            _stop(self._hover_animation)
-        animation = QVariantAnimation(self)
-        animation.setDuration(190)
-        animation.setStartValue(self._hover_level)
-        animation.setEndValue(target)
-        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        animation.valueChanged.connect(self._set_hover_level)
-        animation.finished.connect(animation.deleteLater)
-        self._hover_animation = animation
-        animation.start()
-
-    def _sync_hover(self):
-        cursor = self.mapFromGlobal(QCursor.pos())
-        self._animate_hover(1.0 if self.rect().contains(cursor) else 0.0)
-
-    def eventFilter(self, watched, event):
-        if not self._interactive:
-            return super().eventFilter(watched, event)
-        if event.type() == QEvent.Type.Enter:
-            self._animate_hover(1.0)
-        elif event.type() == QEvent.Type.Leave:
-            QTimer.singleShot(0, self._sync_hover)
-        return super().eventFilter(watched, event)
-
-    def enterEvent(self, event):
-        if self._interactive:
-            self._animate_hover(1.0)
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):
-        if self._interactive:
-            QTimer.singleShot(0, self._sync_hover)
-        super().leaveEvent(event)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
-        path = QPainterPath()
-        path.addRoundedRect(rect, 18, 18)
-
-        hover = self._hover_level
-        top = color(current["card_top"])
-        bottom = color(current["card_bottom"])
-        top.setAlpha(min(255, top.alpha() + int(14 * hover)))
-        bottom.setAlpha(min(255, bottom.alpha() + int(18 * hover)))
-        fill = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        fill.setColorAt(0.0, top)
-        fill.setColorAt(1.0, bottom)
-        painter.fillPath(path, fill)
-
-        sheen = QLinearGradient(
-            rect.topLeft(), QPointF(rect.right(), rect.top() + rect.height() * 0.45)
-        )
-        sheen.setColorAt(0.0, color(current["card_highlight"]))
-        sheen.setColorAt(1.0, QColor(255, 255, 255, 0))
-        painter.fillPath(path, sheen)
-
-        painter.setPen(QPen(color(current["card_border"]), 1.2))
-        painter.drawPath(path)
-
-
-class AnimatedButton(QPushButton):
-    """按钮 hover 时叠一层柔光，过渡不生硬。"""
-
-    def __init__(self, text: str, parent=None):
-        super().__init__(text, parent)
-        self._glow = 0.0
-        self._animation = None
-
-    def _animate_glow(self, target: float):
-        if not ANIMATIONS_ENABLED:
-            self._glow = target
-            self.update()
-            return
-        if abs(self._glow - target) < 0.01:
-            return
-        animation = QVariantAnimation(self)
-        animation.setDuration(160)
-        animation.setStartValue(self._glow)
-        animation.setEndValue(target)
-        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        animation.valueChanged.connect(self._set_glow)
-        animation.finished.connect(animation.deleteLater)
-        if self._animation:
-            _stop(self._animation)
-        self._animation = animation
-        animation.start()
-
-    def _set_glow(self, value):
-        self._glow = float(value)
-        self.update()
-
-    def enterEvent(self, event):
-        self._animate_glow(1.0)
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):
-        self._animate_glow(0.0)
-        super().leaveEvent(event)
-
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        if self._glow <= 0.01:
-            return
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        path = QPainterPath()
-        path.addRoundedRect(rect, 9, 9)
-        r, g, b, alpha = current["glow"]
-        painter.fillPath(path, QColor(r, g, b, int(alpha * self._glow)))
 
 
 class _PillHandle(QSplitterHandle):
@@ -640,13 +367,14 @@ class AnimatedStack(QStackedWidget):
 
 
 class GlassNav(QListWidget):
-    """侧栏导航：白色滑块跟随选中项平滑滑动。"""
+    """侧栏导航：选中块跟随选中项平滑滑动。"""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("nav")
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setUniformItemSizes(True)
         self.setMouseTracking(True)
         self._pill = 0.0
         self._hover_row = -1
@@ -664,7 +392,7 @@ class GlassNav(QListWidget):
         if self._pill_animation:
             _stop(self._pill_animation)
         animation = QVariantAnimation(self)
-        animation.setDuration(290)
+        animation.setDuration(155)
         animation.setStartValue(self._pill)
         animation.setEndValue(target)
         animation.setEasingCurve(QEasingCurve.Type.OutQuart)
@@ -699,28 +427,11 @@ class GlassNav(QListWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self.viewport())
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-        hover_rect = (
-            self._row_rect(self._hover_row) if self._hover_row >= 0 else QRectF()
-        )
-        if not hover_rect.isNull() and self._hover_row != round(self._pill):
-            path = QPainterPath()
-            path.addRoundedRect(hover_rect.adjusted(0, 1, 0, -1), 10, 10)
-            painter.fillPath(path, color(current["nav_hover"]))
-
-        pill = self._pill_rect()
-        if not pill.isNull():
-            adjusted = pill.adjusted(0, 1, 0, -1)
-            path = QPainterPath()
-            path.addRoundedRect(adjusted, 10, 10)
-            gradient = QLinearGradient(adjusted.topLeft(), adjusted.bottomLeft())
-            gradient.setColorAt(0.0, color(current["nav_pill_top"]))
-            gradient.setColorAt(1.0, color(current["nav_pill_bottom"]))
-            painter.fillPath(path, gradient)
-            painter.setPen(QPen(color(current["nav_pill_border"]), 1.0))
-            painter.drawPath(path)
-
+        if self._hover_row >= 0:
+            painter.fillRect(
+                self._row_rect(self._hover_row), color(current["nav_hover"])
+            )
+        painter.fillRect(self._pill_rect(), QColor(ACCENT))
         painter.end()
         super().paintEvent(event)
 
@@ -739,11 +450,13 @@ class GlassNav(QListWidget):
 
 def _qss(t: dict, check: str, arrow: str) -> str:
     return f"""
-* {{
-    font-family: "SF Pro Text", "SF Pro Display", "PingFang SC", "Noto Sans CJK SC",
-                 "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
-}}
-QWidget {{ color: {t["text"]}; font-size: 13px; }}
+QWidget {{ color: {t["text"]}; }}
+QFrame#sidebar {{ background: {t["rail"]}; border-right: 1px solid {t["list_border"]}; }}
+QFrame#section {{ border: none; border-top: 1px solid {t["list_border"]}; }}
+QLabel#brand {{ font-size: 21px; font-weight: 700; }}
+QHeaderView::section {{ background: {t["rail"]}; color: {t["muted"]}; padding: 6px; border: none; }}
+QTableWidget::item:selected {{ background: {t["list_selected"]}; color: {t["list_selected_text"]}; }}
+QPushButton:focus, QListWidget:focus, QTableWidget:focus {{ border-color: {ACCENT}; }}
 QMainWindow {{ background: {t["window"]}; }}
 QDialog, QMessageBox {{ background: {t["window"]}; }}
 #glassRoot, #page, QStackedWidget, QStackedWidget > QWidget, QSplitter {{ background: transparent; }}
@@ -756,8 +469,8 @@ QLabel#deviceChip {{ color: {t["muted"]}; font-size: 11px; }}
 QPushButton {{
     background: {t["button_bg"]};
     border: 1px solid {t["button_border"]};
-    border-radius: 10px;
-    padding: 7px 14px;
+    border-radius: 3px;
+    padding: 6px 10px;
     color: {t["text"]};
 }}
 QPushButton:hover {{ background: {t["button_hover"]}; }}
@@ -765,21 +478,21 @@ QPushButton:pressed {{ background: {t["button_pressed"]}; }}
 QPushButton:disabled {{ color: {t["button_disabled_text"]}; background: {t["button_disabled_bg"]};
                         border-color: {t["button_border"]}; }}
 QPushButton[accent="true"] {{ background: {ACCENT}; color: white; border: 1px solid rgba(255, 255, 255, 0.55); }}
-QPushButton[accent="true"]:hover {{ background: #2f96ff; }}
-QPushButton[accent="true"]:pressed {{ background: #0670d8; }}
-QPushButton[accent="true"]:disabled {{ background: rgba(10, 132, 255, 0.35); color: rgba(255, 255, 255, 0.7); }}
+QPushButton[accent="true"]:hover {{ background: #a7281a; }}
+QPushButton[accent="true"]:pressed {{ background: #922315; }}
+QPushButton[accent="true"]:disabled {{ background: rgba(188, 48, 32, 0.35); color: rgba(255, 255, 255, 0.7); }}
 QPushButton[flat="true"] {{ background: transparent; border: none; padding: 4px 8px; color: {t["muted"]}; }}
 QPushButton[flat="true"]:hover {{ color: {t["text"]}; background: {t["list_hover"]}; }}
 
 QLineEdit, QComboBox, QSpinBox, QAbstractSpinBox {{
     background: {t["input_bg"]};
     border: 1px solid {t["input_border"]};
-    border-radius: 9px;
-    padding: 6px 10px;
+    border-radius: 3px;
+    padding: 6px 24px 6px 8px;
     selection-background-color: {ACCENT};
     selection-color: white;
 }}
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid rgba(10, 132, 255, 0.65);
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid rgba(188, 48, 32, 0.65);
                                                     background: {t["input_focus_bg"]}; }}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {t["button_disabled_text"]};
                                                              background: {t["input_disabled_bg"]}; }}
@@ -787,7 +500,7 @@ QComboBox::drop-down {{ border: none; width: 24px; }}
 QComboBox QAbstractItemView {{
     background: {t["popup_bg"]};
     border: 1px solid {t["popup_border"]};
-    border-radius: 10px;
+    border-radius: 3px;
     padding: 4px;
     selection-background-color: {t["list_selected"]};
     selection-color: {t["text"]};
@@ -797,51 +510,53 @@ QComboBox QAbstractItemView {{
 QListWidget, QTreeWidget, QTableWidget {{
     background: {t["list_bg"]};
     border: 1px solid {t["list_border"]};
-    border-radius: 12px;
+    border-radius: 3px;
     padding: 6px;
     outline: 0;
 }}
-QListWidget::item, QTreeWidget::item {{ padding: 7px 10px; border-radius: 8px; }}
+QListWidget::item, QTreeWidget::item {{ padding: 4px 8px; border-radius: 3px; }}
 QListWidget::item:hover, QTreeWidget::item:hover {{ background: {t["list_hover"]}; }}
 QListWidget::item:selected, QTreeWidget::item:selected {{ background: {t["list_selected"]};
                                                           color: {t["list_selected_text"]}; }}
-QListWidget::indicator {{ width: 16px; height: 16px; border-radius: 5px;
+QTableWidget::indicator, QListWidget::indicator {{ width: 16px; height: 16px; border-radius: 3px;
                           border: 1px solid {t["checkbox_border"]}; background: {t["checkbox_bg"]}; }}
-QListWidget::indicator:hover {{ border-color: rgba(10, 132, 255, 0.6); }}
-QListWidget::indicator:checked {{ background: {ACCENT}; border: 1px solid {ACCENT};
+QListWidget::indicator:hover {{ border-color: rgba(188, 48, 32, 0.6); }}
+QTableWidget::indicator:checked, QListWidget::indicator:checked {{ background: {ACCENT}; border: 1px solid {ACCENT};
                                   image: url("{check}"); }}
 
 QListWidget#nav {{ background: transparent; border: none; padding: 2px; }}
-QListWidget#nav::item {{ padding: 9px 12px; border-radius: 10px; margin: 2px 3px; font-weight: 500;
+QListWidget#nav::item {{ padding: 0px 8px; border-radius: 0px; margin: 0; font-weight: 500;
                          color: {t["nav_text"]}; background: transparent; }}
 QListWidget#nav::item:hover {{ background: transparent; }}
 QListWidget#nav::item:selected {{ background: transparent; color: {t["nav_text_selected"]}; font-weight: 600; }}
+QPushButton:focus {{ border: 1px solid {t["text"]}; }}
+QListWidget:focus, QTableWidget:focus {{ border-color: {ACCENT}; }}
 
 QPlainTextEdit#log {{
     background: {t["log_bg"]};
     color: {t["log_text"]};
     border: 1px solid {t["log_border"]};
-    border-radius: 12px;
+    border-radius: 3px;
     padding: 8px;
-    selection-background-color: rgba(10, 132, 255, 0.55);
+    selection-background-color: rgba(188, 48, 32, 0.55);
 }}
 
 QTabWidget::pane {{ border: none; background: transparent; }}
 QTabBar::tab {{ background: {t["tab_bg"]}; border: 1px solid {t["button_border"]};
-                padding: 6px 18px; border-radius: 9px; margin-right: 6px; color: {t["muted"]}; }}
-QTabBar::tab:selected {{ background: {t["tab_selected"]}; color: {t["text"]}; }}
+                padding: 7px 13px; border-radius: 3px; margin-right: 6px; color: {t["muted"]}; }}
+QTabBar::tab:selected {{ background: {t["text"]}; color: {t["window"]}; }}
 
 QCheckBox {{ spacing: 8px; }}
-QCheckBox::indicator {{ width: 17px; height: 17px; border-radius: 5px;
+QCheckBox::indicator {{ width: 17px; height: 17px; border-radius: 3px;
                         border: 1px solid {t["checkbox_border"]}; background: {t["checkbox_bg"]}; }}
 QCheckBox::indicator:checked {{ background: {ACCENT}; border: 1px solid {ACCENT}; image: url("{check}"); }}
 QCheckBox::indicator:disabled {{ background: {t["input_disabled_bg"]}; }}
 
 QScrollBar:vertical {{ background: transparent; width: 9px; margin: 4px 2px; }}
-QScrollBar::handle:vertical {{ background: {t["scroll"]}; border-radius: 4px; min-height: 26px; }}
+QScrollBar::handle:vertical {{ background: {t["scroll"]}; border-radius: 3px; min-height: 26px; }}
 QScrollBar::handle:vertical:hover {{ background: {t["scroll_hover"]}; }}
 QScrollBar:horizontal {{ background: transparent; height: 9px; margin: 2px 4px; }}
-QScrollBar::handle:horizontal {{ background: {t["scroll"]}; border-radius: 4px; min-width: 26px; }}
+QScrollBar::handle:horizontal {{ background: {t["scroll"]}; border-radius: 3px; min-width: 26px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QSplitter::handle {{ background: transparent; }}
@@ -849,23 +564,23 @@ QSplitter::handle {{ background: transparent; }}
 QProgressBar {{
     background: {t["list_bg"]};
     border: 1px solid {t["list_border"]};
-    border-radius: 8px;
+    border-radius: 3px;
     height: 18px;
     text-align: center;
     color: {t["muted"]};
     font-size: 11px;
 }}
-QProgressBar::chunk {{ background: {ACCENT}; border-radius: 7px; margin: 1px; }}
+QProgressBar::chunk {{ background: {ACCENT}; border-radius: 3px; margin: 1px; }}
 
 QStatusBar {{ background: transparent; color: {t["muted"]}; }}
 QToolTip {{ background: {t["tooltip_bg"]}; color: {t["text"]}; border: 1px solid {t["tooltip_border"]};
-            border-radius: 8px; padding: 6px 8px; }}
+            border-radius: 3px; padding: 6px 8px; }}
 
 QLabel#toast {{
     background: {t["toast_bg"]};
     color: {t["text"]};
     border: 1px solid {t["toast_border"]};
-    border-radius: 12px;
+    border-radius: 3px;
     padding: 10px 16px;
     font-size: 13px;
 }}
@@ -1003,7 +718,7 @@ def system_dark() -> bool | None:
         return _probe_cache[1]
     if os.name == "nt":
         value = _windows_system_dark()
-    elif os.name == "posix":
+    elif sys.platform.startswith("linux"):
         value = _linux_system_dark()
     else:
         value = None
@@ -1032,7 +747,8 @@ def apply_theme(app, mode: str = "auto") -> bool:
     current.update(DARK if dark else LIGHT)
 
     check, arrow = _write_assets(current)
-    app.setStyle("Fusion")
+    if sys.platform not in ("win32", "darwin"):
+        app.setStyle("Fusion")
     palette = app.palette()
     palette.setColor(QPalette.ColorRole.Window, color(current["window"]))
     palette.setColor(QPalette.ColorRole.WindowText, color(current["text"]))

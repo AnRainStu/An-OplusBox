@@ -68,7 +68,11 @@ class Browser(QWidget):
             self.status.setText("读取中…")
             run_bg(
                 lambda log: files.listdir(device.serial, path),
-                on_ok=self._filled,
+                on_ok=lambda data: (
+                    self._filled(data)
+                    if state.current_adb() == device and path == self.current_path()
+                    else None
+                ),
                 on_fail=lambda message: self.status.setText(message),
             )
         else:
@@ -144,6 +148,8 @@ class AdbTab(QWidget):
         serial = device.serial if device else None
         if serial != self._last_serial:
             self._last_serial = serial
+            self.device.list.clear()
+            self.device.path.setText("/sdcard")
             self.device.reload()
 
     def _reload_both(self):

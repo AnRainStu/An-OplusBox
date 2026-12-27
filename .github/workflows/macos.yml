@@ -30,10 +30,12 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: pip install "PySide6-Essentials==6.7.3" . pyinstaller
+        run: pip install "PySide6-Essentials==6.7.3" . pyinstaller pillow
+      - name: Run tests
+        run: python -m unittest discover -s tests
       - name: Build
-        run: pyinstaller --noconfirm --clean --windowed --name AnsOPlusBox --osx-bundle-identifier com.anrain.oplusbox --paths . packaging/entry.py
-      - name: Bundle platform-tools
+        run: pyinstaller --noconfirm --clean --windowed --icon packaging/icon.png --name AnsOPlusBox --osx-bundle-identifier com.anrain.oplusbox --paths . packaging/entry.py
+      - name: Bundle offline tools
         run: python packaging/fetch_platform_tools.py "dist/AnsOPlusBox.app/Contents/Resources"
       - name: Set minimum macOS
         run: |
@@ -41,17 +43,17 @@ jobs:
             || /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 11.0" dist/AnsOPlusBox.app/Contents/Info.plist
       - name: Sign (ad-hoc)
         run: codesign --force --deep --sign - dist/AnsOPlusBox.app
+      - name: Test packaged application without USB
+        run: dist/AnsOPlusBox.app/Contents/MacOS/AnsOPlusBox --smoke-test
+        timeout-minutes: 2
       - name: Zip
         run: |
           mkdir -p "dist/macos-${{ matrix.arch }}"
           cp -R dist/AnsOPlusBox.app "dist/macos-${{ matrix.arch }}/"
           cat > "dist/macos-${{ matrix.arch }}/首次打开说明.txt" <<'EOF'
-          首次打开如果提示“无法验证开发者”或“此软件需要更新”：
-          1. 右键 AnsOPlusBox.app → 打开；仍被拦时执行：
-             xattr -dr com.apple.quarantine /Applications/AnsOPlusBox.app
-          2. 或在“系统设置 → 隐私与安全性”里点“仍要打开”。
-
-          要求 macOS 11 或更新版本。
+          请先确认下载来源和校验值，并选择与 Mac 芯片对应的版本。
+          应用采用临时签名，未经 Apple 公证。若提示无法验证开发者，请查看“系统设置 → 隐私与安全性”。
+          主程序最低目标 macOS 11，附带工具可能需要更新的系统。
           EOF
           ditto -c -k --keepParent "dist/macos-${{ matrix.arch }}" dist/AnsOPlusBox-macos-${{ matrix.arch }}.zip
       - uses: actions/upload-artifact@v4
@@ -63,6 +65,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
+          prerelease: ${{ contains(inputs.release_tag || github.ref_name, '-rc.') }}
           files: dist/AnsOPlusBox-macos-${{ matrix.arch }}.zip
           overwrite_files: true
         env:

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QVBoxLayout,
 )
 
 from ..core import apps, config, flash, rootpatch, tools
@@ -18,10 +19,7 @@ from .base import Page, bus, button, group, muted, run_bg, state
 
 class RootPage(Page):
     title = "Root 修补"
-    subtitle = (
-        "脱机把 KernelSU / ReSukiSU 的 LKM 打进 boot 或 init_boot，使用官方 ksud 完成，"
-        "不需要手机已 root。修补后自行刷入对应分区。"
-    )
+    subtitle = "选择原厂 boot 或 init_boot 与对应的内核版本。修补在电脑上完成。"
 
     def __init__(self):
         super().__init__()
@@ -30,7 +28,7 @@ class RootPage(Page):
         image_row = QHBoxLayout()
         image_row.addWidget(self.image)
         image_row.addWidget(button("选择镜像", self._pick_image))
-        self.body.addWidget(group("镜像", image_row))
+        self.body.addLayout(image_row)
 
         self.provider = QComboBox()
         self.provider.addItems(rootpatch.PROVIDERS)
@@ -47,24 +45,30 @@ class RootPage(Page):
         provider_row.addWidget(self.provider)
         provider_row.addWidget(QLabel("KMI"))
         provider_row.addWidget(self.kmi)
-        provider_row.addWidget(self.ko, 1)
-        provider_row.addWidget(self.ko_button)
-        self.body.addWidget(group("Root 方案", provider_row))
+        provider_row.addStretch()
+        box = QVBoxLayout()
+        box.addLayout(provider_row)
+        ko_row = QHBoxLayout()
+        ko_row.addWidget(self.ko, 1)
+        ko_row.addWidget(self.ko_button)
+        box.addLayout(ko_row)
+        self.body.addLayout(box)
 
         self.outdir = QLineEdit(
             config.get("root_outdir", str(tools.data_dir() / "patch"))
         )
         out_row = QHBoxLayout()
+        out_row.addWidget(QLabel("输出目录"))
         out_row.addWidget(self.outdir)
         out_row.addWidget(button("选择目录", self._pick_outdir))
-        self.body.addWidget(group("输出目录", out_row))
+        self.body.addLayout(out_row)
 
-        self.status = muted("准备就绪。第一次修补会下载 KernelSU 的 ksud。")
+        self.status = muted("")
         self.start = button("开始修补", self._start, accent=True)
         self.manager = button(
             "安装管理器 APK",
             self._install_manager,
-            tip="开机并连上 ADB 后，安装当前方案的管理器（KernelSU / ReSukiSU）",
+            tip="连接 ADB 后联网获取当前方案的管理器",
         )
         controls = QHBoxLayout()
         controls.addWidget(self.start)
@@ -86,25 +90,37 @@ class RootPage(Page):
         result_row.addWidget(self.flash_button)
         self.body.addWidget(group("结果", result_row))
 
-        self.body.addWidget(
-            muted(
-                "隐藏（KernelSU 的 susfs / 隐藏 root）本版本未实现。修补镜像来自第三方内核时请确认 KMI 一致。"
-            )
-        )
         self.body.addStretch(1)
 
         self.provider.currentTextChanged.connect(self._sync_provider)
+        self.kmis = []
         self._sync_provider(self.provider.currentText())
-        run_bg(rootpatch.supported_kmis, on_ok=self._fill_kmis)
+        if tools.which("ksud"):
+            run_bg(rootpatch.supported_kmis, on_ok=self._fill_kmis)
 
     def _fill_kmis(self, kmis: list[str]):
-        for kmi in kmis:
-            self.kmi.addItem(kmi)
+        self.kmis = kmis
+        if self.provider.currentText() != "FinaSU":
+            self.kmi.addItems(kmis)
 
     def _sync_provider(self, provider: str):
-        custom = provider != "KernelSU"
-        self.ko.setEnabled(custom)
-        self.ko_button.setEnabled(custom)
+        self.ko.setVisible(provider == "ReSukiSU")
+        self.ko_button.setVisible(provider == "ReSukiSU")
+        self.flash_button.setEnabled(False)
+        self.result.clear()
+        self.kmi.clear()
+        if provider == "FinaSU":
+            self.kmi.addItem("选择 ARM64 KMI")
+            modules = sorted(rootpatch.finasu_modules())
+            self.kmi.addItems(modules)
+            self.status.setText(
+                "使用配套的 FinaSU 模块和 ksuinit。"
+                if modules
+                else "缺少 FinaSU 组件，请使用完整包或放入 bin/FinaSU。"
+            )
+        else:
+            self.kmi.addItems(["自动（从镜像识别）", *self.kmis])
+            self.status.setText("准备就绪。")
 
     def _pick_image(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -130,16 +146,25 @@ class RootPage(Page):
     def _start(self):
         image = Path(self.image.text()).expanduser()
         provider = self.provider.currentText()
-        ko = Path(self.ko.text()).expanduser() if self.ko.text().strip() else None
+        ko = (
+            Path(self.ko.text()).expanduser()
+            if provider == "ReSukiSU" and self.ko.text().strip()
+            else None
+        )
         kmi = self.kmi.currentText() if self.kmi.currentIndex() > 0 else None
         outdir = Path(self.outdir.text()).expanduser()
 
         config.set("root_image", str(image))
         config.set("root_provider", provider)
-        config.set("root_ko", str(ko) if ko else "")
+        if provider == "ReSukiSU":
+            config.set("root_ko", str(ko) if ko else "")
         config.set("root_outdir", str(outdir))
 
         self.start.setEnabled(False)
+        self.provider.setEnabled(False)
+        self.partition.setCurrentText(
+            "init_boot" if image.name.startswith("init_boot") else "boot"
+        )
         self.flash_button.setEnabled(False)
         self.status.setText("修补中…")
         bus.progress.emit(0, 0, f"{provider} 修补")
@@ -148,6 +173,7 @@ class RootPage(Page):
             return rootpatch.patch(image, outdir, provider, ko, kmi, log)
 
         def done(result):
+            self.provider.setEnabled(True)
             self.start.setEnabled(True)
             self.result.setText(str(result.image))
             self.flash_button.setEnabled(True)
@@ -156,6 +182,7 @@ class RootPage(Page):
             bus.toast.emit(f"{result.provider} 修补完成：{result.image.name}", "ok")
 
         def failed(message):
+            self.provider.setEnabled(True)
             self.start.setEnabled(True)
             self.status.setText(f"失败：{message}")
             bus.progress_done.emit()
@@ -175,6 +202,15 @@ class RootPage(Page):
         bus.progress.emit(0, 0, f"下载 {provider} 管理器 APK")
 
         def downloaded(apk: Path):
+            if (
+                device != state.current_adb()
+                or provider != self.provider.currentText()
+                or not self.isEnabled()
+            ):
+                self.manager.setEnabled(True)
+                self.status.setText("设备或方案已变化，已取消安装。")
+                bus.progress_done.emit()
+                return
             self.status.setText(f"安装 {apk.name}…（手机若弹窗请确认）")
             bus.progress.emit(0, 0, f"安装 {apk.name}")
 
@@ -231,19 +267,36 @@ class RootPage(Page):
             self.status.setText("没有可刷入的镜像。")
             return
         partition = self.partition.currentText()
+        from .visual import confirm
+
+        serial = state.serial
+        if not serial:
+            self.status.setText("请先选择目标设备。")
+            return
+        if (
+            not confirm(
+                self,
+                f"设备 {serial}\n将 {image.name} 写入 {partition}，请确认镜像与目标匹配。",
+            )
+            or serial != state.serial
+        ):
+            return
+        bus.writing.emit(True)
         self.flash_button.setEnabled(False)
         self.status.setText("等待设备进入 fastboot…")
 
         def work(log):
-            serial = flash.to_bootloader(log)
+            flash.to_bootloader(log, serial=serial)
             rootpatch.flash(image, partition, serial, log)
             return serial
 
         def done(serial):
+            bus.writing.emit(False)
             self.flash_button.setEnabled(True)
             self.status.setText(f"已刷入 {partition}（{serial}），重启生效。")
 
         def failed(message):
+            bus.writing.emit(False)
             self.flash_button.setEnabled(True)
             self.status.setText(f"失败：{message}")
 

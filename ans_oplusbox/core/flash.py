@@ -230,6 +230,21 @@ def wait_bootloader(timeout: int = 120, serial: str | None = None) -> str:
     raise BoxError("等待 bootloader 超时")
 
 
+def check_bootloader(serial, log):
+    if (
+        not serial
+        or to_bootloader(log, serial=serial) != serial
+        or is_fastbootd(serial)
+    ):
+        raise BoxError("未进入指定设备的 Bootloader")
+    if getvar(serial, "unlocked").lower() not in ("yes", "true", "1"):
+        raise BoxError("无法确认 Bootloader 已解锁")
+    product = getvar(serial, "product")
+    if not product:
+        raise BoxError("无法读取机型代号")
+    return product
+
+
 def to_bootloader(log=print, serial: str | None = None) -> str:
     devices = [
         d for d in dev.fastboot_devices() if serial is None or d.serial == serial
@@ -309,9 +324,9 @@ def to_fastbootd(serial: str, log=print) -> str:
     )
 
 
-def set_active_slot(slot: str, log=print) -> None:
+def set_active_slot(slot: str, log=print, serial=None) -> None:
     """切到指定启动槽位（会先进入 fastboot）。"""
-    serial = to_bootloader(log)
+    serial = to_bootloader(log, serial=serial)
     run([tools.fastboot(), "-s", serial, f"--set-active={slot}"], log=log, timeout=60)
 
 
@@ -349,6 +364,7 @@ def flash_folder(
     only: set[str] | None = None,
     log=print,
     progress=None,
+    serial: str | None = None,
 ) -> None:
     images = find_images(folder)
     if only is not None:
@@ -361,8 +377,12 @@ def flash_folder(
         raise BoxError(f"{folder} 里没有 .img")
     log(f"发现 {len(images)} 个镜像")
 
-    devices = dev.fastboot_devices() or [
-        item for item in dev.adb_devices() if item.state == "device"
+    devices = [
+        d for d in dev.fastboot_devices() if serial is None or d.serial == serial
+    ] or [
+        item
+        for item in dev.adb_devices()
+        if item.state == "device" and (serial is None or serial == item.serial)
     ]
     if len(devices) != 1:
         raise BoxError("刷写前请只连接一台 ADB 或 fastboot 设备")

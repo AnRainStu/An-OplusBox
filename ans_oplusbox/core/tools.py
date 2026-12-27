@@ -8,15 +8,11 @@ import platform
 import re
 import shutil
 import stat
-import subprocess
 import sys
-import tarfile
 import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
-
-from .proc import run
 
 APP_ID = "ans-oplusbox"
 
@@ -62,15 +58,18 @@ def _frozen_tool_dirs() -> list[Path]:
 
 
 def which(name: str) -> str | None:
-    names = (name, name + ".exe") if sys.platform == "win32" else (name,)
+    names = (name + ".exe", name) if sys.platform == "win32" else (name,)
     candidates = []
     for candidate in names:
         # 打包版自带的 platform-tools 优先，避免首次使用还要联网下载
         candidates += [
             folder / "platform-tools" / candidate for folder in _frozen_tool_dirs()
         ]
+        if name in ("scrcpy", "qdl", "ksud"):
+            candidates += [folder / name / candidate for folder in _frozen_tool_dirs()]
         candidates += [
             BIN_DIR / candidate,
+            BIN_DIR / name / candidate,
             BIN_DIR / "platform-tools" / candidate,
             Path("/opt/android-sdk/platform-tools") / candidate,
             Path("/opt/homebrew/bin") / candidate,
@@ -114,135 +113,8 @@ def platform_tools_url() -> str:
     return "https://dl.google.com/android/repository/platform-tools-latest-linux.zip"
 
 
-SCRCPY_REPO = "Genymobile/scrcpy"
-
-
-def _scrcpy_asset() -> str | None:
-    machine = platform.machine().lower()
-    if sys.platform == "darwin":
-        return "macos-aarch64" if machine in ("arm64", "aarch64") else "macos-x86_64"
-    if sys.platform == "win32":
-        return "winarm64" if machine in ("arm64", "aarch64") else "win64"
-    if sys.platform.startswith("linux") and machine in ("x86_64", "amd64"):
-        return "linux-x86_64"
-    return None
-
-
-def _distro_install_command() -> list[str] | None:
-    if sys.platform == "win32":
-        return None
-    if which("pacman"):
-        return ["pacman", "-S", "--needed", "--noconfirm", "scrcpy"]
-    if which("apt-get"):
-        return ["apt-get", "install", "-y", "scrcpy"]
-    if which("dnf"):
-        return ["dnf", "install", "-y", "scrcpy"]
-    if which("zypper"):
-        return ["zypper", "--non-interactive", "install", "scrcpy"]
-    return None
-
-
-def _verify(binary: Path) -> None:
-    proc = subprocess.run(
-        [str(binary), "--version"],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
-    if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout).strip().splitlines()
-        raise RuntimeError(detail[-1] if detail else "scrcpy 无法运行")
-
-
-def ensure_scrcpy(log=print) -> str:
-    """找到 scrcpy；没有就下载官方包（Linux / macOS / Windows）。"""
-    existing = which("scrcpy")
-    if existing:
-        return existing
-
-    asset_id = _scrcpy_asset()
-    if asset_id:
-        release = github_latest(SCRCPY_REPO)
-        tag = release.get("tag_name", "")
-        asset = next(
-            (
-                a
-                for a in release.get("assets", [])
-                if a["name"].startswith(f"scrcpy-{asset_id}-")
-            ),
-            None,
-        )
-        if asset:
-            log(f"安装 scrcpy {tag}（{asset_id}）…")
-            archive = download(
-                asset["browser_download_url"], BIN_DIR / asset["name"], log
-            )
-            target = BIN_DIR / f"scrcpy-{tag}-{asset_id}"
-            if target.exists():
-                shutil.rmtree(target)
-            target.mkdir(parents=True)
-            staging = target / ".staging"
-            staging.mkdir()
-            if archive.name.lower().endswith(".zip"):
-                with zipfile.ZipFile(archive) as zf:
-                    zf.extractall(staging)
-            else:
-                with tarfile.open(archive, "r:gz") as tf:
-                    if hasattr(tarfile, "data_filter"):
-                        tf.extractall(staging, filter="data")
-                    else:
-                        tf.extractall(staging)
-            archive.unlink(missing_ok=True)
-            roots = list(staging.iterdir())
-            source = roots[0] if len(roots) == 1 and roots[0].is_dir() else staging
-            for item in source.iterdir():
-                shutil.move(str(item), target / item.name)
-            shutil.rmtree(staging, ignore_errors=True)
-            binary = target / ("scrcpy.exe" if sys.platform == "win32" else "scrcpy")
-            if not binary.is_file():
-                raise RuntimeError("scrcpy 压缩包里没有可执行文件")
-            if sys.platform != "win32":
-                for item in target.iterdir():
-                    if item.is_file() and os.access(item, os.X_OK):
-                        item.chmod(item.stat().st_mode | stat.S_IXUSR)
-                link = BIN_DIR / "scrcpy"
-                link.unlink(missing_ok=True)
-                link.symlink_to(binary)
-            _verify(binary)
-            log(f"scrcpy 已安装：{binary}")
-            return str(binary)
-
-    command = _distro_install_command()
-    if command:
-        if os.geteuid() == 0:
-            run(command, log=log)
-        elif which("pkexec"):
-            log("需要系统授权来安装 scrcpy…")
-            run(["pkexec", *command], log=log)
-        else:
-            raise RuntimeError(
-                "没有可用的自动安装方式，请手动执行：sudo " + " ".join(command)
-            )
-        installed = which("scrcpy")
-        if installed:
-            return installed
-        raise RuntimeError("安装完成但找不到 scrcpy，请检查包管理器输出")
-
-    if sys.platform == "darwin":
-        raise RuntimeError(
-            "官方 scrcpy 需要 macOS 11+；旧版 Intel Mac 可以用 MacPorts：sudo port install scrcpy，"
-            "或 brew install scrcpy"
-        )
-    if sys.platform == "win32":
-        raise RuntimeError(
-            "Windows 没有可用的 scrcpy 包，请从 github.com/Genymobile/scrcpy 下载后解压到 "
-            f"{BIN_DIR}，或用 winget install Genymobile.scrcpy"
-        )
-    raise RuntimeError("当前架构没有官方包，请用系统包管理器安装 scrcpy")
-
-
 MANAGER_REPOS = {
+    "FinaSU": "LyraVoid/FinaSU",
     "KernelSU": "tiann/KernelSU",
     # ReSukiSU 的主仓库没有 release，管理器发布在官方 CI 仓库
     "ReSukiSU": "cctv18/ReSukiSU_CI",
@@ -358,6 +230,10 @@ def ksud_host_tag() -> str:
 
 
 def ensure_ksud(log=print, repo: str = "tiann/KernelSU") -> str:
+    if path := which("ksud"):
+        return path
+    if getattr(sys, "frozen", False):
+        raise RuntimeError("安装包缺少 ksud，请重新解压完整工具箱")
     suffix = ".exe" if sys.platform == "win32" else ""
     existing = BIN_DIR / f"ksud{suffix}"
     if existing.is_file() and os.access(existing, os.X_OK):

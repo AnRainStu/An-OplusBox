@@ -93,7 +93,9 @@ class AppsPage(Page):
         serial = device.serial if device else None
         if serial != self._last_serial:
             self._last_serial = serial
-            if self._loaded:
+            self.all_packages.clear()
+            self.list.clear()
+            if self._loaded or self.isVisible():
                 self.reload()
 
     def showEvent(self, event):
@@ -114,7 +116,12 @@ class AppsPage(Page):
                 device.serial
             )
 
-        run_bg(work, on_ok=self._loaded_data)
+        run_bg(
+            work,
+            on_ok=lambda data: (
+                self._loaded_data(data) if state.current_adb() == device else None
+            ),
+        )
 
     def _loaded_data(self, result):
         self.all_packages, self.disabled = result

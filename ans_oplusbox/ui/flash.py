@@ -15,28 +15,36 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMessageBox,
+    QTabWidget,
     QVBoxLayout,
 )
 
 from ..core import arb, bootimg, config, flash
 from .base import Page, bus, button, group, muted, run_bg, state
 from .theme import current
+from .visual import SuperPage, XiaomiPage
 
 
-class FlashPage(Page):
-    title = "OPlus 刷机"
-    subtitle = (
-        "把固件包解成镜像目录，再交给 fastboot / fastbootd 刷写。刷机包必须与机型匹配。"
-    )
+class FlashPage(QTabWidget):
+    def __init__(self):
+        super().__init__()
+        self.addTab(OPlusPage(), "OPlus 线刷")
+        self.addTab(XiaomiPage(), "小米可视刷写")
+        self.addTab(SuperPage(), "Super 真死修复")
 
+
+class OPlusPage(Page):
     def __init__(self):
         super().__init__()
         self.start = button("开始刷写", self._start, accent=True)
+        self.start.setEnabled(False)
         self.status = muted("准备就绪。")
         controls = QHBoxLayout()
         controls.addWidget(self.start)
         controls.addWidget(self.status, 1)
-        self.body.addLayout(controls)
+        options_button = button("刷写选项 / ARB")
+        options_button.setCheckable(True)
+        controls.addWidget(options_button)
 
         self.folder = QLineEdit(config.get("flash_folder", ""))
         self.folder.setPlaceholderText("包含 boot.img / system.img / … 的目录")
@@ -46,17 +54,18 @@ class FlashPage(Page):
         source.addWidget(self.folder)
         source.addWidget(browse)
         source.addWidget(unpack_btn)
-        self.body.addWidget(group("固件", source))
+        self.body.addLayout(source)
 
         self.images = QListWidget()
-        self.images.setFixedHeight(220)
-        self.body.addWidget(group("镜像", self._images_box()))
+        self.images.setMinimumHeight(156)
+        self.body.addLayout(self._images_box(), 1)
+        self.body.addLayout(controls)
 
         self.slot = QComboBox()
         self.slot.addItems(["自动（当前槽位）", "a", "b"])
-        self.rebuild = QCheckBox("强力线刷（重建两槽所选逻辑分区，刷入 A 槽）")
+        self.rebuild = QCheckBox("强力线刷 · 重建后写入 A 槽")
         self.wipe = QCheckBox("清除数据（userdata / metadata）")
-        self.ab_flash = QCheckBox("AB 通刷（物理分区刷双槽，逻辑分区重建到另一槽）")
+        self.ab_flash = QCheckBox("AB 通刷 · 逻辑分区写入另一槽")
         self.reboot = QCheckBox("刷完自动重启")
         self.reboot.setChecked(True)
         slot_row = QHBoxLayout()
@@ -91,18 +100,13 @@ class FlashPage(Page):
         arb_box.addWidget(self.arb_result)
         arb_card = group("ARB 熔断检测", arb_box)
 
-        pair = QHBoxLayout()
-        pair.addWidget(options_card, 1)
-        pair.addWidget(arb_card, 1)
-        self.body.addLayout(pair)
-
-        self.body.addWidget(
-            muted(
-                "未包含：EDL 9008 刷写、Super 修复。刷写前请确认机型与固件版本，"
-                "解锁状态与数据备份自行负责。"
-            )
-        )
-        self.body.addStretch(1)
+        self.options = QHBoxLayout()
+        self.options.addWidget(options_card, 1)
+        self.options.addWidget(arb_card, 1)
+        self.body.addLayout(self.options)
+        for card in (options_card, arb_card):
+            card.hide()
+            options_button.toggled.connect(card.setVisible)
 
         self.folder.textChanged.connect(self._scan)
         self.images.itemChanged.connect(lambda _item: self._update_selection_label())
@@ -110,6 +114,16 @@ class FlashPage(Page):
         self.rebuild.toggled.connect(self._update_flash_mode)
         self._arb_last = None
         bus.theme_changed.connect(self._render_arb)
+        if self.folder.text():
+            self._scan()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.options.setDirection(
+            self.options.Direction.TopToBottom
+            if self.width() < 690
+            else self.options.Direction.LeftToRight
+        )
 
     def _update_flash_mode(self):
         self.slot.setEnabled(
@@ -128,9 +142,6 @@ class FlashPage(Page):
         tools_row.addWidget(button("反选", self._invert_selection, flat=True))
         layout.addLayout(tools_row)
         layout.addWidget(self.images)
-        layout.addWidget(
-            muted("勾选要刷的分区；每行对应同名分区，逻辑分区会自动加槽位后缀。")
-        )
         return layout
 
     def _check_all(self, checked: bool):
@@ -156,6 +167,7 @@ class FlashPage(Page):
 
     def _update_selection_label(self):
         selected = len(self._selected_images())
+        self.start.setEnabled(bool(selected) and self.images.isEnabled())
         self.selected_label.setText(
             f"已选 {selected} / {self.images.count()} 个镜像。"
             if self.images.count()
@@ -172,7 +184,9 @@ class FlashPage(Page):
     def _scan(self):
         folder = Path(self.folder.text()).expanduser()
         self.images.clear()
-        if not folder.is_dir():
+        if not self.folder.text().strip() or not folder.is_dir():
+            self._update_selection_label()
+            self.status.setText("请选择镜像目录。")
             return
         images = flash.find_images(folder)
         for name, path in images.items():
@@ -300,24 +314,40 @@ class FlashPage(Page):
 
     def _start(self):
         folder = Path(self.folder.text()).expanduser()
-        if not folder.is_dir():
+        if not self.folder.text().strip() or not folder.is_dir():
             self.status.setText("先选择镜像目录。")
+            return
+        serial = state.serial
+        if not serial:
+            self.status.setText("请先选择目标设备。")
             return
         self.start.setEnabled(False)
         self.status.setText("检查固件 ARB…")
+        self.images.setEnabled(False)
+
+        def failed(error):
+            self.images.setEnabled(True)
+            self._update_selection_label()
+            self.status.setText(f"无法检查固件 ARB：{error}")
+
         run_bg(
             lambda log: self._firmware_arb(folder),
-            on_ok=lambda fused: self._confirm_flash(folder, fused),
+            on_ok=lambda fused: self._confirm_flash(folder, fused, serial),
+            on_fail=failed,
         )
 
     @staticmethod
     def _firmware_arb(folder: Path) -> list:
-        try:
-            return [info for info in arb.firmware_images(folder) if info.fused]
-        except Exception:  # noqa: BLE001 - 没有 xbl_config 就直接刷
+        if not any(folder.glob("xbl_config*.img")):
             return []
+        return [info for info in arb.firmware_images(folder) if info.fused]
 
-    def _confirm_flash(self, folder: Path, fused: list):
+    def _confirm_flash(self, folder: Path, fused: list, serial: str):
+        self.images.setEnabled(True)
+        if not self.isVisible() or not self.isEnabled() or serial != state.serial:
+            self.start.setEnabled(True)
+            self.status.setText("设备或页面已切换，请重新确认。")
+            return
         if fused:
             detail = "\n".join(f"{info.source}：ARB {info.index}" for info in fused)
             answer = QMessageBox.warning(
@@ -332,9 +362,13 @@ class FlashPage(Page):
                 self.start.setEnabled(True)
                 self.status.setText("已取消刷写。")
                 return
-        self._run_flash(folder)
+        self._run_flash(folder, serial)
 
-    def _run_flash(self, folder: Path):
+    def _run_flash(self, folder: Path, serial: str):
+        if serial != state.serial or folder != Path(self.folder.text()).expanduser():
+            self.start.setEnabled(True)
+            self.status.setText("请核对当前设备和固件目录后重试。")
+            return
         slot = self.slot.currentText() if self.slot.currentIndex() > 0 else "auto"
         other_slot = self.ab_flash.isChecked()
         rebuild = self.rebuild.isChecked()
@@ -352,7 +386,7 @@ class FlashPage(Page):
                 self,
                 mode,
                 f"{mode}会删除 A、B 两槽中所选镜像对应的逻辑分区，只在{target}重建并刷入。"
-                "设备上残留、本次不刷入的 my_* 分区（一加原生占位）也会一起删除，"
+                "设备上残留、本次不刷入的 my_* 和 mi_ext* 逻辑分区也会一起删除，"
                 "否则 super 可能没有空间给类原生 ROM。"
                 "另一份系统可能无法启动；中途失败时不会自动重启。\n\n"
                 "请确认机型、刷机包和所选分区均正确。继续吗？",
@@ -363,6 +397,21 @@ class FlashPage(Page):
                 self.start.setEnabled(True)
                 self.status.setText("已取消刷写。")
                 return
+        if (
+            QMessageBox.warning(
+                self,
+                "确认刷写目标",
+                f"设备：{serial}\n目录：{folder}\n分区：{', '.join(sorted(selected))}\n槽位：{target if rebuild or other_slot else slot}，完成后{'重启' if reboot else '不重启'}。\n{'将清除全部用户数据' if wipe or selected.intersection({'userdata', 'metadata'}) else '请确认已备份重要数据'}。继续刷写？",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            != QMessageBox.StandardButton.Yes
+            or serial != state.serial
+        ):
+            self.start.setEnabled(True)
+            self.status.setText("已取消刷写。")
+            return
+        bus.writing.emit(True)
         self.start.setEnabled(False)
         self.status.setText("刷写中…")
         bus.flash_progress.emit(0, 0, "准备 FastbootD 刷写")
@@ -376,17 +425,20 @@ class FlashPage(Page):
                 other_slot=other_slot,
                 reboot_after=reboot,
                 only=selected,
+                serial=serial,
                 log=log,
                 progress=bus.flash_progress.emit,
             )
 
         def done(_):
+            bus.writing.emit(False)
             self.start.setEnabled(True)
             self.status.setText("刷写完成。")
             bus.flash_progress_done.emit(True)
             bus.toast.emit("刷写完成，设备正在重启" if reboot else "刷写完成", "ok")
 
         def failed(message):
+            bus.writing.emit(False)
             self.start.setEnabled(True)
             self.status.setText(f"失败：{message}")
             bus.flash_progress_done.emit(False)
