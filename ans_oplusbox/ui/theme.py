@@ -789,6 +789,6 @@ def apply_theme(app, mode: str = "auto") -> bool:
     app.setPalette(palette)
     app.setStyleSheet(_qss(current, check, arrow))
 
-    for widget in app.allWidgets():
-        widget.update()
+    for window in app.topLevelWidgets():
+        window.update()
     return dark
